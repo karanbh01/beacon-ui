@@ -328,6 +328,68 @@
   justify-content: start;
 }
 
+/*
+ * Exposures: the factors' table on the left, the one factor charted on the
+ * right, narrower than the table, with room between (Karan, 2026-11-28).
+ */
+.drilldown-exposures {
+  grid-template-columns: auto minmax(min(100%, 320px), 420px);
+  justify-content: space-between;
+  max-width: 1080px;
+}
+
+/* A range in a table row: as tall as the row's text, its line at the middle. */
+.exposure-range .volatility-range-row {
+  height: 14px;
+}
+
+/* Red to green across the whole scale, rather than volatility's calm to stormy (Karan, 2026-11-28). */
+.exposure-range .volatility-range-bar {
+  background: linear-gradient(to right, var(--danger), var(--success));
+}
+
+/* The chart beside the tables, its top level with the first table's heading. */
+.drilldown-exposure-chart {
+  min-width: 0;
+}
+
+/* The style factors, and the themes under them. */
+.drilldown-exposure-tables {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* On a picked row's wash, so no box of the pane's colour behind the figures. */
+.exposure-range .volatility-range-end {
+  background: none;
+}
+
+/* A column's name that opens a short list: reads as the name, with the row chevron. */
+.header-choice {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.header-choice:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Hung under the name it opens from, over the page. */
+.header-choice-list {
+  position: fixed;
+  right: auto;
+}
+
 /* As wide as its table, so what sits on its heading ends where the table does. */
 .drilldown-pair > .drilldown-fitted {
   justify-self: start;
@@ -337,6 +399,12 @@
 
 .drilldown-none {
   margin: 0;
+  color: var(--text-muted);
+}
+
+.drilldown-note {
+  margin: 8px 0 0;
+  max-width: 400px;
   color: var(--text-muted);
 }
 

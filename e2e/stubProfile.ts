@@ -35,8 +35,15 @@ const col = (
 const REBALANCE_EVERY = 63
 /** The fund's assets, for a holding's value. */
 const AUM = 250e6
-const FACTORS = ['market', 'size', 'value', 'momentum']
+const FACTORS = ['market', 'size', 'value', 'momentum', 'growth', 'quality']
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+/** Karan's first themes (2026-11-28), with their labels. */
+const THEMES: Record<string, string> = {
+  ai: 'AI',
+  clean_energy: 'Clean energy',
+  space: 'Space',
+  biotechnology: 'Biotechnology'
+}
 
 export const EVENT_LABELS: Record<string, string> = {
   added_to_fund: 'Added to the fund',
@@ -213,6 +220,53 @@ function modelled(name: Name): number[] {
   return name.rebalances.map((_, at) => at).filter((at) => (name.rebalances[at] ?? 0) >= 252)
 }
 
+/*
+ * Its themes, as provisional parts until py-beacon settles them with Karan
+ * (2026-11-28): `thematic_exposures` a theme score a rebalance, and
+ * `thematic_betas` its returns' beta to each theme's after the market and the
+ * style factors, shaped as the factor parts are. Seeded on their own, so
+ * adding them moves none of the name's other figures.
+ */
+function thematicExposures(name: Name): Part {
+  const rows = modelled(name)
+  const next = random(seedOf(`${name.identifier}/themes`))
+  const base = Object.keys(THEMES).map(() => next() * 1.4 - 0.4)
+  return {
+    columns: Object.entries(THEMES).map(([theme, label]) =>
+      col(`exposure/${theme}`, label, 'ratio')
+    ),
+    dates: rows.map((at) => name.dates[name.rebalances[at] ?? 0] ?? ''),
+    data: rows.map((_, row) =>
+      base.map((exposure) => Number((exposure + 0.15 * Math.sin(row + exposure)).toFixed(3)))
+    )
+  }
+}
+
+function thematicBetas(name: Name): Part {
+  const rows = modelled(name)
+  const next = random(seedOf(`${name.identifier}/theme-betas`))
+  return {
+    columns: [
+      ...Object.entries(THEMES).flatMap(([theme, label]) => [
+        col(`beta/${theme}`, `${label} beta`, 'ratio'),
+        col(`t_stat/${theme}`, `${label} t-statistic`, 'ratio')
+      ]),
+      col('r_squared', 'R-squared', 'fraction'),
+      col('observations', 'Observations', 'count')
+    ],
+    dates: rows.map((at) => name.dates[name.rebalances[at] ?? 0] ?? ''),
+    data: rows.map(() => [
+      ...Object.keys(THEMES).flatMap(() => {
+        const beta = next() * 1.0 - 0.3
+        const t = beta / (0.2 + 0.2 * next())
+        return [Number(beta.toFixed(3)), Number(t.toFixed(2))]
+      }),
+      Number((0.05 + 0.2 * next()).toFixed(3)),
+      252
+    ])
+  }
+}
+
 function risk(name: Name): Part {
   const rows = modelled(name)
   return {
@@ -264,7 +318,7 @@ function factorExposures(name: Name): Part {
     ],
     dates: rows.map((at) => name.dates[name.rebalances[at] ?? 0] ?? ''),
     data: rows.map((_, row) => [
-      ...base.map((exposure) => Number((exposure + 0.05 * Math.sin(row + exposure)).toFixed(3))),
+      ...base.map((exposure) => Number((exposure + 0.15 * Math.sin(row + exposure)).toFixed(3))),
       'United States',
       'Information Technology',
       null
@@ -629,6 +683,8 @@ export function profileOf(
       liquidity: liquidity(name),
       factor_exposures: factorExposures(name),
       factor_betas: factorBetas(name),
+      thematic_exposures: thematicExposures(name),
+      thematic_betas: thematicBetas(name),
       style: style(name),
       key_data: keyData(name),
       corporate_actions: corporateActions(name),

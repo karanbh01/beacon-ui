@@ -21,6 +21,8 @@ export interface GroupedBarChartProps {
   tickFormat: (value: number) => string
   /** How the hover reads one. */
   format: (value: number) => string
+  /** A group's name on the x axis and in the hover; the category itself when omitted. */
+  tickLabel?: (category: string) => string
   /** Groups on view elsewhere, such as in a table beside it, under the selection wash. */
   shaded?: ReadonlySet<string>
   /** A group to stand out, the others faded. */
@@ -48,6 +50,7 @@ export function GroupedBarChart({
   height,
   tickFormat,
   format,
+  tickLabel = (category) => category,
   shaded,
   focus,
   onHover,
@@ -133,6 +136,7 @@ export function GroupedBarChart({
               {...axis}
               tickLength={-3}
               tickValues={categories.filter((_, at) => at % every === 0)}
+              tickFormat={(tick) => tickLabel(tick)}
               tickLabelProps={() => ({ ...text, textAnchor: 'middle', dy: 6 })}
             />
             <line x1={0} x2={innerWidth} y1={y(0)} y2={y(0)} stroke={token['text-secondary']} />
@@ -182,7 +186,7 @@ export function GroupedBarChart({
           role="tooltip"
           style={{ left: MARGIN.left + (x(hovered) ?? 0) + x.bandwidth() / 2, top: MARGIN.top }}
         >
-          <div className="header-tip-title">{hovered}</div>
+          <div className="header-tip-title">{tickLabel(hovered)}</div>
           <dl className="header-tip-params">
             {series.map((part) => {
               const amount = value(hovered, part.key)

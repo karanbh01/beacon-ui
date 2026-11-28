@@ -172,3 +172,42 @@ test('risk is its share of the fund risk, charted beside the table of it', async
   )
   await expect(view.getByRole('heading', { name: 'Style box over time' })).toHaveCount(0)
 })
+
+test('exposures are a face of their own, a factor charted at a time', async ({ window }) => {
+  await drill(window, 'TECH10', 'AAPL')
+  const view = window.locator('.drilldown-view')
+  await view.getByRole('radio', { name: 'Exposures' }).click()
+
+  const face = view.locator('.drilldown-exposures')
+  const factors = face.locator('.section').filter({
+    has: window.getByRole('heading', { name: /^Factors at \d{1,2} [A-Z][a-z]{2} \d{4}$/ })
+  })
+  const themes = face.locator('.section').filter({
+    has: window.getByRole('heading', { name: /^Themes at / })
+  })
+  await expect(factors).toBeVisible()
+  for (const header of ['Factor', 'Exposure', 'Beta', 't-statistic', 'Exposure range']) {
+    await expect(factors.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
+  }
+  // Each factor's exposure over the run, in its own row, or its beta's.
+  await expect(factors.locator('.exposure-range')).toHaveCount(6)
+  await factors.getByRole('button', { name: 'Exposure range' }).click()
+  await window.getByRole('menuitem', { name: 'Beta range' }).click()
+  await expect(factors.getByRole('button', { name: 'Beta range' })).toBeVisible()
+  await expect(factors.locator('.exposure-range')).toHaveCount(6)
+  await expect(face.locator('.grouped-bars-legend')).toHaveText(/Market exposure.*Market beta/)
+
+  // A row picks the factor the chart follows, as the menu above it does.
+  await factors.getByRole('row').filter({ hasText: 'Momentum' }).click()
+  await expect(face.locator('.grouped-bars-legend')).toHaveText(/Momentum exposure.*Momentum beta/)
+
+  // The themes, kept out of the risk model, under the factors (Karan, 2026-11-28).
+  await expect(themes.getByRole('columnheader', { name: 'Theme', exact: true })).toBeVisible()
+  for (const theme of ['AI', 'Clean energy', 'Space', 'Biotechnology']) {
+    await expect(themes.getByRole('row').filter({ hasText: theme })).toBeVisible()
+  }
+  await themes.getByRole('row').filter({ hasText: 'Clean energy' }).click()
+  await expect(face.locator('.grouped-bars-legend')).toHaveText(
+    /Clean energy exposure.*Clean energy beta/
+  )
+})
