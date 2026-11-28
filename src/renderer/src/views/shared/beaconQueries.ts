@@ -254,7 +254,7 @@ export function useInstrument(
 export function useProfile(
   strategyId: string,
   identifier: string,
-  by: 'month' | 'quarter' | 'year'
+  by: 'month' | 'quarter' | 'year' | 'rebalance'
 ) {
   const client = useBeacon()
 

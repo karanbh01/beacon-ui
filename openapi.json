@@ -6087,7 +6087,7 @@
             "title": "Against"
           },
           "by": {
-            "description": "The periods 'attribution' has a row for: 'month', 'quarter' or 'year'.",
+            "description": "The periods 'attribution' has a row for: 'month', 'quarter', 'year' or 'rebalance', each rebalance period from the day after a rebalance to the next inclusive, dated by its last day.",
             "title": "By",
             "type": "string"
           },
@@ -24071,13 +24071,13 @@
             }
           },
           {
-            "description": "The periods its contribution is given by: 'month', 'quarter' or 'year'.",
+            "description": "The periods its contribution is given by: 'month', 'quarter', 'year' or 'rebalance', each rebalance period from the day after a rebalance to the next.",
             "in": "query",
             "name": "by",
             "required": false,
             "schema": {
               "default": "quarter",
-              "description": "The periods its contribution is given by: 'month', 'quarter' or 'year'.",
+              "description": "The periods its contribution is given by: 'month', 'quarter', 'year' or 'rebalance', each rebalance period from the day after a rebalance to the next.",
               "title": "By",
               "type": "string"
             }

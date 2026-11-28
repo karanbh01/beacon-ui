@@ -20,7 +20,7 @@ export interface ProfileRow {
   values: Record<string, Cell>
 }
 
-export type Period = 'month' | 'quarter' | 'year'
+export type Period = 'month' | 'quarter' | 'year' | 'rebalance'
 
 /** A part by name, its rows keyed; undefined when the run cannot give it. */
 export function partOf(profile: InstrumentProfile | undefined, name: string): Part | undefined {

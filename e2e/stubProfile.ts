@@ -166,11 +166,15 @@ function rebalanceWeights(name: Name): Part {
   }
 }
 
-/** The contribution by quarter, month or year, linked as a share of the window. */
+/**
+ * The contribution by quarter, month, year or rebalance period, linked as a
+ * share of the window. A rebalance period ends on the next rebalance (BN-487).
+ */
 function attribution(name: Name, by: string): Part {
   const fund = drifted(name, name.targets)
   const index = drifted(name, name.indexWeights)
-  const keyOf = (date: string): string => {
+  const keyOf = (date: string, day: number): string => {
+    if (by === 'rebalance') return String(name.rebalances.filter((at) => at < day).length)
     if (by === 'month') return date.slice(0, 7)
     if (by === 'year') return date.slice(0, 4)
     return `${date.slice(0, 4)}-Q${String(Math.ceil(Number(date.slice(5, 7)) / 3))}`
@@ -179,11 +183,11 @@ function attribution(name: Name, by: string): Part {
   for (let day = 1; day < name.dates.length; day += 1) {
     const move = (name.prices[day] ?? 1) / (name.prices[day - 1] ?? 1) - 1
     const date = name.dates[day] ?? ''
-    const period = periods.get(keyOf(date)) ?? { last: date, total: 0, active: 0 }
+    const period = periods.get(keyOf(date, day)) ?? { last: date, total: 0, active: 0 }
     period.last = date
     period.total += (fund[day - 1] ?? 0) * move
     period.active += ((fund[day - 1] ?? 0) - (index[day - 1] ?? 0)) * move
-    periods.set(keyOf(date), period)
+    periods.set(keyOf(date, day), period)
   }
   let total = 0
   let active = 0

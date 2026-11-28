@@ -5277,7 +5277,7 @@ export interface components {
             against: string | null;
             /**
              * By
-             * @description The periods 'attribution' has a row for: 'month', 'quarter' or 'year'.
+             * @description The periods 'attribution' has a row for: 'month', 'quarter', 'year' or 'rebalance', each rebalance period from the day after a rebalance to the next inclusive, dated by its last day.
              */
             by: string;
             /**
@@ -18039,7 +18039,7 @@ export interface operations {
                 end?: string | null;
                 /** @description The comparator the relative figures are measured against: 'index', 'optimised' or 'benchmark'; the one the run tracks when left out. */
                 against?: string | null;
-                /** @description The periods its contribution is given by: 'month', 'quarter' or 'year'. */
+                /** @description The periods its contribution is given by: 'month', 'quarter', 'year' or 'rebalance', each rebalance period from the day after a rebalance to the next. */
                 by?: string;
             };
             header?: never;
