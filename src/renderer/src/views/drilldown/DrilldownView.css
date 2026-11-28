@@ -322,14 +322,21 @@
   min-width: 0;
 }
 
-.drilldown-none {
-  margin: 0;
-  color: var(--text-muted);
+/* Risk: the chart narrower than half, so it stays in proportion at its height; the table beside it. */
+.drilldown-risk {
+  grid-template-columns: minmax(min(100%, 420px), 560px) auto;
+  justify-content: start;
 }
 
-.drilldown-note {
-  margin: 8px 0 0;
-  max-width: 560px;
+/* As wide as its table, so what sits on its heading ends where the table does. */
+.drilldown-pair > .drilldown-fitted {
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.drilldown-none {
+  margin: 0;
   color: var(--text-muted);
 }
 
@@ -350,10 +357,6 @@
 .drilldown-near {
   color: var(--working);
   font-weight: 500;
-}
-
-.drilldown-periods {
-  align-self: flex-start;
 }
 
 /* Selection: the rebalances' weights, and one rule charted beside them, as Implementation's rebalances are. */

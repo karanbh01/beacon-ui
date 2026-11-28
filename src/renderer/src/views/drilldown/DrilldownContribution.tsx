@@ -10,7 +10,9 @@ import { missingOf, numberIn, partOf, type Period } from './profile'
 const PERIODS: readonly { value: Period; label: string }[] = [
   { value: 'month', label: 'Month' },
   { value: 'quarter', label: 'Quarter' },
-  { value: 'year', label: 'Year' }
+  { value: 'year', label: 'Year' },
+  // Each ends on the next rebalance, as Summary's rebalance periods do (BN-487).
+  { value: 'rebalance', label: 'Rebalance' }
 ]
 
 const asPercent = (value: number): string => `${value.toFixed(2)}%`
@@ -20,7 +22,8 @@ const asPercent = (value: number): string => `${value.toFixed(2)}%`
  * contribution to date as a line, and against the comparator, with each
  * period's own under it as bars; the periods are the engine's (BN-469).
  * When the run links each period on its own the bars do not add up to the
- * line, and the note says so.
+ * line, and the note says so. The periods are picked on the table's
+ * heading, as Summary's are (Karan, 2026-11-27).
  */
 export function DrilldownContribution({
   profile,
@@ -34,6 +37,7 @@ export function DrilldownContribution({
   comparator: string
 }): ReactElement {
   const mode = useThemeMode()
+  const each = by === 'rebalance' ? 'rebalance period' : by
   const part = partOf(profile, 'attribution')
   const series = useMemo((): Series[] => {
     const line = (name: string): { date: string; value: number }[] =>
@@ -66,42 +70,43 @@ export function DrilldownContribution({
 
   return (
     <div className="drilldown-face">
-      <SegmentedControl
-        segments={PERIODS}
-        value={by}
-        onChange={onBy}
-        label="Periods"
-        className="drilldown-periods"
-      />
       {part === undefined ? (
         <p className="drilldown-none type-11">{missingOf(profile, 'attribution')}</p>
       ) : (
         <div className="drilldown-pair">
           <LevelChart
             mode={mode}
-            legend
+            legend="above"
             series={series}
             panels={[
               {
-                label: `Each ${by}`,
+                label: `Each ${each}`,
                 series: [{ points: bars, kind: 'histogram' }],
+                // Half the line's height (9 to 4.5): the bars are read, not glanced at.
+                share: 4.5,
                 format: asPercent
               }
             ]}
             reference={0}
-            height={380}
+            height={258}
             note={
               profile?.linking === 'period'
-                ? `each ${by} is linked on its own, so the bars do not add up to the line`
-                : `each ${by} is its share of the whole run's, so the bars add up to the line`
+                ? `each ${each} is linked on its own, so the bars do not add up to the line`
+                : `each ${each} is its share of the whole run's, so the bars add up to the line`
             }
           />
-          <Section title={`By ${by}`}>
+          <Section
+            className="drilldown-fitted"
+            title={`By ${by}`}
+            aside={
+              <SegmentedControl segments={PERIODS} value={by} onChange={onBy} label="Periods" />
+            }
+          >
             <ProfileTable
               profile={profile}
               part="attribution"
               dateHeader="Up to"
-              maxBodyHeight={360}
+              maxBodyHeight={220}
               shown={[
                 { name: 'contribution', width: 88, signed: true, header: 'Contribution' },
                 { name: 'contribution_to_date', width: 88, signed: true, header: 'To date' },

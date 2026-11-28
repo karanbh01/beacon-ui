@@ -269,7 +269,7 @@ function RuleTests({
   ]
   return (
     <div className="drilldown-rule-tests">
-      <Table columns={columns} rows={rows} getRowId={(row) => row.id} />
+      <Table columns={columns} rows={rows} getRowId={(row) => row.id} fillWidth />
     </div>
   )
 }
@@ -342,7 +342,7 @@ function RuleChart({
         value={(date) => numberIn(rule.tests.get(date), 'measured') ?? 0}
         reference={reference}
         mode={mode}
-        height={290}
+        height={215}
         format={(value) => cellText(measured, value, currency)}
         tickLabel={shortMonth}
         focus={opened}

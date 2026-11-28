@@ -91,6 +91,15 @@
   color: var(--text-primary);
 }
 
+/* Over the plot rather than in it: the block keeps a line free for it. */
+.level-chart-legend-room {
+  padding-top: 18px;
+}
+
+.level-chart-legend-room .level-chart-legend {
+  top: -18px;
+}
+
 .level-chart-key {
   display: inline-flex;
   gap: 6px;

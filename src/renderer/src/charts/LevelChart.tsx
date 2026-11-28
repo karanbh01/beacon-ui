@@ -163,9 +163,11 @@ export interface LevelChartProps {
   footer?: ReactNode
   /**
    * A legend even for one line, to name what it is where there is no
-   * title doing it (Karan, 2026-11-20).
+   * title doing it (Karan, 2026-11-20). `above` puts it over the plot
+   * rather than in it, for a short chart whose lines reach its top (Karan,
+   * 2026-11-27).
    */
-  legend?: boolean
+  legend?: boolean | 'above'
   /**
    * A reference level on the price scale, behind the lines: 100 for a
    * rebased chart, as py-beacon draws it, in the border colour.
@@ -437,7 +439,13 @@ export function LevelChart({
   const keys = series.length + (studies ?? []).length + (overlay === undefined ? 0 : 1)
 
   return (
-    <div className={filling ? 'level-chart-block level-chart-filling' : 'level-chart-block'}>
+    <div
+      className={[
+        'level-chart-block',
+        ...(filling ? ['level-chart-filling'] : []),
+        ...(legend === 'above' ? ['level-chart-legend-room'] : [])
+      ].join(' ')}
+    >
       {/*
         On the axis's line rather than the block's edge, so what sits over the
         plot lines up with it (Karan, 2026-11-20). The axis is as wide as its

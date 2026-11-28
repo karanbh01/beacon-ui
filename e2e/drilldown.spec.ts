@@ -144,3 +144,31 @@ test('corporate actions are a face of their own', async ({ window }) => {
   await expect(view.getByRole('heading', { name: 'Trades' })).toBeVisible()
   await expect(view.getByRole('heading', { name: 'Corporate actions' })).toHaveCount(0)
 })
+
+test('contribution comes by rebalance period as well as by calendar', async ({ window }) => {
+  await drill(window, 'TECH10', 'AAPL')
+  const view = window.locator('.drilldown-view')
+  await view.getByRole('radio', { name: 'Contribution' }).click()
+  // The periods are picked on the table's heading, as Summary's are.
+  const periods = view.getByRole('radiogroup', { name: 'Periods' })
+  await expect(periods.getByRole('radio', { name: 'Quarter' })).toBeChecked()
+
+  await periods.getByRole('radio', { name: 'Rebalance' }).click()
+  await expect(view.getByRole('heading', { name: 'By rebalance' })).toBeVisible()
+  await expect(view.getByText('Each rebalance period', { exact: true })).toBeVisible()
+})
+
+test('risk is its share of the fund risk, charted beside the table of it', async ({ window }) => {
+  await drill(window, 'TECH10', 'AAPL')
+  const view = window.locator('.drilldown-view')
+  await view.getByRole('radio', { name: 'Risk' }).click()
+
+  const pair = view.locator('.drilldown-risk')
+  await expect(pair.locator('.level-chart-legend')).toContainText('Share of volatility')
+  await expect(pair.getByRole('heading', { name: 'Risk at each rebalance' })).toBeVisible()
+  // The factors and the style box were taken off (Karan, 2026-11-28).
+  await expect(view.getByRole('heading', { name: 'Factors at the latest rebalance' })).toHaveCount(
+    0
+  )
+  await expect(view.getByRole('heading', { name: 'Style box over time' })).toHaveCount(0)
+})
