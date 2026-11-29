@@ -3,6 +3,9 @@ import {
   CATALOGUE_REPORTS,
   CATALOGUE_STATISTICS,
   CATALOGUE_UNAVAILABLE,
+  EXPOSED_FACTORS,
+  EXPOSED_THEMES,
+  LOADING_BOOKS,
   type StubStatistic
 } from './stubAnalyticsCatalogue'
 import { riskFigures, riskStatisticTable, riskTable } from './stubRisk'
@@ -447,6 +450,16 @@ function measuredTable(
 
 const SIZES = ['large', 'mid', 'small']
 const STYLES = ['value', 'blend', 'growth']
+/** The theme box's columns, core to thematic (Karan, 2026-11-28). */
+const THEMED = ['core', 'mixed', 'thematic']
+const AXES = { size: SIZES, style: STYLES, theme: THEMED }
+type Axis = keyof typeof AXES
+/** Each box's axes, down then across; style by theme from Karan, 2026-11-29. */
+const BOXES: Record<string, [Axis, Axis]> = {
+  style: ['size', 'style'],
+  theme: ['size', 'theme'],
+  style_theme: ['style', 'theme']
+}
 
 interface Placed {
   name: string
@@ -454,6 +467,8 @@ interface Placed {
   size: number
   /** 0 at the deepest value to 3 at the most growth. */
   style: number
+  /** 0 for a name with no theme at all to 3 for a pure play. */
+  theme: number
   fund: number
   index: number
   benchmark: number
@@ -473,13 +488,15 @@ function stylePositions(run: string): Placed[] {
   const placed = names.map((name) => {
     const size = 3 * noise(`style/${name}/size`) ** 1.3
     const style = 3 * noise(`style/${name}/style`)
+    // Most names are core, a few thematic.
+    const theme = 3 * noise(`theme/${name}`) ** 1.4
     const index = Math.exp(-0.9 * size)
     const held = noise(`${run}/${name}/held`) > 0.18
     const fund = held
       ? (index * between(`${run}/${name}/tilt`, 0.4, 1.6)) / (1 + Math.abs(style - lean))
       : 0
     const benchmark = Math.exp(-0.6 * size) / (1 + style)
-    return { name, size, style, fund, index, benchmark }
+    return { name, size, style, theme, fund, index, benchmark }
   })
   const total = (book: Book): number => placed.reduce((sum, entry) => sum + entry[book], 0) || 1
   const fundTotal = total('fund')
@@ -620,11 +637,11 @@ function characteristics(run: string, benchmarked: boolean): (number | null)[][]
   )
 }
 
-/** A book's weight in each of the nine cells, size by size. */
-function cellWeights(run: string, book: Book): number[] {
+/** A book's weight in each of the nine cells, row by row. */
+function cellWeights(run: string, book: Book, [down, across]: [Axis, Axis]): number[] {
   const cells = Array.from({ length: 9 }, () => 0)
   for (const entry of stylePositions(run)) {
-    const at = cellOf(entry.size) * 3 + cellOf(entry.style)
+    const at = cellOf(entry[down]) * 3 + cellOf(entry[across])
     cells[at] = (cells[at] ?? 0) + entry[book]
   }
   return cells
@@ -634,16 +651,62 @@ function cellWeights(run: string, book: Book): number[] {
  * A book's weighted centre and the cell it falls in, as py-beacon works it
  * out: the placed names only, their weights rescaled to sum to one.
  */
-function centreCell(run: string, book: Book): [string, string, number, number] {
+function centreCell(
+  run: string,
+  book: Book,
+  [down, across]: [Axis, Axis]
+): [string, string, number, number] {
   const placed = stylePositions(run).filter((entry) => entry[book] > 0)
   const total = placed.reduce((sum, entry) => sum + entry[book], 0) || 1
-  let size = 0
-  let style = 0
+  let deep = 0
+  let along = 0
   for (const entry of placed) {
-    size += (entry[book] / total) * entry.size
-    style += (entry[book] / total) * entry.style
+    deep += (entry[book] / total) * entry[down]
+    along += (entry[book] / total) * entry[across]
   }
-  return [SIZES[cellOf(size)] ?? 'mid', STYLES[cellOf(style)] ?? 'blend', size, style]
+  return [AXES[down][cellOf(deep)] ?? '', AXES[across][cellOf(along)] ?? '', deep, along]
+}
+
+/**
+ * A box's three tables, the style box's, the theme box's or the style by
+ * theme box's (provisional, 2026-11-28 and 29): each book's centre and cell,
+ * each name's place and weights, and each cell's weight.
+ */
+function boxTable(
+  table: string,
+  axes: [Axis, Axis],
+  run: string,
+  ifBenchmarked: (value: number) => number | null
+): (string | number | null)[][] | undefined {
+  if (table === 'classification') {
+    return [
+      ['fund', ...centreCell(run, 'fund', axes)],
+      ['index', ...centreCell(run, 'index', axes)],
+      ...(ifBenchmarked(0) === null ? [] : [['benchmark', ...centreCell(run, 'benchmark', axes)]])
+    ]
+  }
+  if (table === 'positions') {
+    return stylePositions(run).map((entry) => [
+      entry.name,
+      entry[axes[0]],
+      entry[axes[1]],
+      entry.fund,
+      entry.index,
+      ifBenchmarked(entry.benchmark)
+    ])
+  }
+  const fund = cellWeights(run, 'fund', axes)
+  const index = cellWeights(run, 'index', axes)
+  const benchmark = cellWeights(run, 'benchmark', axes)
+  return AXES[axes[0]].flatMap((down, row) =>
+    AXES[axes[1]].map((code, column) => [
+      down,
+      code,
+      fund[row * 3 + column] ?? 0,
+      index[row * 3 + column] ?? 0,
+      ifBenchmarked(benchmark[row * 3 + column] ?? 0)
+    ])
+  )
 }
 
 /** The fewest and most names a run held, and the index's count. */
@@ -685,43 +748,17 @@ function portfolioTable(
       return [count, Math.round(share * 780), share]
     })
   }
-  if (id === 'style_classification') {
-    return [
-      ['fund', ...centreCell(run, 'fund')],
-      ['index', ...centreCell(run, 'index')],
-      ...(benchmarked ? [['benchmark', ...centreCell(run, 'benchmark')]] : [])
-    ]
+  const boxed = /^(style_theme|style|theme)_(box|positions|classification)$/.exec(id)
+  const axes = BOXES[boxed?.[1] ?? '']
+  if (axes !== undefined && boxed?.[2] !== undefined) {
+    return boxTable(boxed[2], axes, run, ifBenchmarked)
   }
   if (id === 'characteristics') return characteristics(run, benchmarked)
-  if (id === 'style_positions') {
-    return stylePositions(run).map((entry) => [
-      entry.name,
-      entry.size,
-      entry.style,
-      entry.fund,
-      entry.index,
-      ifBenchmarked(entry.benchmark)
-    ])
-  }
   if (id === 'group_exposures') {
     return [
       ...groupWeights(run, 'sector', GICS_SECTORS, benchmarked),
       ...groupWeights(run, 'country', COUNTRIES, benchmarked)
     ]
-  }
-  if (id === 'style_box') {
-    const fund = cellWeights(run, 'fund')
-    const index = cellWeights(run, 'index')
-    const benchmark = cellWeights(run, 'benchmark')
-    return SIZES.flatMap((size, row) =>
-      STYLES.map((style, column) => [
-        size,
-        style,
-        fund[row * 3 + column] ?? 0,
-        index[row * 3 + column] ?? 0,
-        ifBenchmarked(benchmark[row * 3 + column] ?? 0)
-      ])
-    )
   }
   return undefined
 }
@@ -902,8 +939,50 @@ function trailingStatistics(lines: Lines): (string | number | null)[][] {
 const nan = (row: number[]): (number | null)[] =>
   row.map((value) => (Number.isNaN(value) ? null : value))
 
+/**
+ * Each book's exposure to each factor or theme at the run's quarter ends, as
+ * py-beacon's factor_exposures frames them: a row a rebalance, a column
+ * `<book>/<factor>`, the active one the fund's less the index's. The market's
+ * about one for every book; a style or theme drifts a little a quarter.
+ */
+function loadingsTable(
+  statistic: StubStatistic,
+  run: string,
+  lines: Lines,
+  years: string[]
+): unknown {
+  const names = statistic.id === 'factor_exposures' ? EXPOSED_FACTORS : EXPOSED_THEMES
+  const last = lines.strategy.index.at(-1) ?? ''
+  const dates = years
+    .flatMap((year) => ['03-31', '06-30', '09-30', '12-31'].map((day) => `${year}-${day}`))
+    .filter((date) => date >= (lines.strategy.index[0] ?? '') && date <= last)
+  // The index and a benchmark near the fund, as a tracker's are.
+  const level = (book: string, code: string, at: number): number => {
+    const key = `${run}/${statistic.id}/${code}`
+    const base = code === 'market' ? between(key, 0.95, 1.05) : between(key, -0.5, 0.8)
+    const apart = book === 'fund' ? 0 : between(`${key}/${book}`, -0.25, 0.25)
+    return base + apart + 0.08 * Math.sin(at * 0.8 + noise(`${key}/${book}`) * 6)
+  }
+  const data = dates.map((_, at) =>
+    LOADING_BOOKS.flatMap((book) =>
+      Object.keys(names).map((code) => {
+        if (book === 'benchmark' && lines.benchmark === undefined) return null
+        const value =
+          book === 'active'
+            ? level('fund', code, at) - level('index', code, at)
+            : level(book, code, at)
+        return Number(value.toFixed(3))
+      })
+    )
+  )
+  return { index: dates, columns: (statistic.columns ?? []).map((column) => column.name), data }
+}
+
 function tableOf(statistic: StubStatistic, run: string, lines: Lines, years: string[]): unknown {
   const columns = statistic.columns ?? []
+  if (statistic.id === 'factor_exposures' || statistic.id === 'thematic_exposures') {
+    return loadingsTable(statistic, run, lines, years)
+  }
   const portfolio = portfolioTable(statistic.id, run, lines.benchmark !== undefined)
   if (portfolio !== undefined) {
     return {

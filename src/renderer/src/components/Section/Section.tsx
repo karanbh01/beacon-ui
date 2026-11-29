@@ -3,7 +3,7 @@ import './Section.css'
 
 export interface SectionProps {
   /** 9px Medium at 6% tracking, muted — the section-head grammar. */
-  title: string
+  title: ReactNode
   /** Right-aligned on the title row: a button, a count, a control. */
   aside?: ReactNode
   children: ReactNode

@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from 'react'
+import { useMemo, useState, type ReactElement } from 'react'
 import type { SeriesMarkerShape } from 'lightweight-charts'
 import type { StatisticSpec } from '../../api/analytics'
 import { LevelChart, type ChartEvent } from '../../charts/LevelChart'
@@ -7,7 +7,8 @@ import { useThemeMode } from '../../state/theme'
 import { frameOf } from '../index-overview/analyticsFrames'
 import { HoverTip } from '../index-overview/HoverTip'
 import { useComparators } from '../index-overview/comparators'
-import { StyleBox } from '../index-overview/StyleBox'
+import { BOXES } from '../index-overview/boxKinds'
+import { BoxKindChoice, StyleBox, type BoxKind } from '../index-overview/StyleBox'
 import '../index-overview/SummaryProfile.css'
 import { useAnalysisOptions, useAnalytics } from '../shared/analyticsQueries'
 import type { AssetView, InstrumentProfile } from '../shared/beaconQueries'
@@ -70,19 +71,24 @@ export function DrilldownHead({
   const style = partOf(profile, 'style')
   const currency = profile?.currency ?? ''
   const money = currenciesOf(asset)
-  const latestStyle = latestWith(style, 'size_position')
+  // Its place in whichever box is shown, from the profile's part of the same name.
+  const [kind, setKind] = useState<BoxKind>('style')
+  const placing = partOf(profile, kind)
+  const downAt = `${BOXES[kind].down}_position`
+  const acrossAt = `${BOXES[kind].across}_position`
+  const latestPlace = latestWith(placing, downAt)
   const place =
-    latestStyle === undefined
+    latestPlace === undefined
       ? undefined
       : {
           label: identifier,
-          size: numberIn(latestStyle, 'size_position') ?? 0,
-          style: numberIn(latestStyle, 'style_position') ?? 0
+          down: numberIn(latestPlace, downAt) ?? 0,
+          across: numberIn(latestPlace, acrossAt) ?? 0
         }
-  const trail = (style?.rows ?? []).flatMap((row) => {
-    const size = numberIn(row, 'size_position')
-    const across = numberIn(row, 'style_position')
-    return size === undefined || across === undefined ? [] : [{ size, style: across }]
+  const trail = (placing?.rows ?? []).flatMap((row) => {
+    const down = numberIn(row, downAt)
+    const across = numberIn(row, acrossAt)
+    return down === undefined || across === undefined ? [] : [{ down, across }]
   })
 
   const price = useMemo(() => toPoints(asset?.price), [asset])
@@ -126,12 +132,13 @@ export function DrilldownHead({
               <ActiveWeights daily={daily} against={against} />
             </Section>
           </div>
-          <Section title="Style">
+          <Section title={<BoxKindChoice value={kind} onChange={setKind} />}>
             <StyleBox
-              frame={frameOf(answer, 'style_box')}
-              positions={frameOf(answer, 'style_positions')}
-              classification={frameOf(answer, 'style_classification')}
-              spec={specOf('style_box')}
+              kind={kind}
+              frame={frameOf(answer, `${kind}_box`)}
+              positions={frameOf(answer, `${kind}_positions`)}
+              classification={frameOf(answer, `${kind}_classification`)}
+              spec={specOf(`${kind}_box`)}
               benchmarkIsIndex={benchmarkIsIndex}
               name={place}
               trail={trail}

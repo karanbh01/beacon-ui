@@ -1,11 +1,28 @@
 import { useMemo, type ReactElement } from 'react'
 import type { StatisticSpec, TableFrame } from '../../api/analytics'
+import { HeaderChoice } from '../../components/HeaderChoice/HeaderChoice'
 import { percent } from '../shared/indexMetrics'
+import { AXES, BOXES, type BoxKind } from './boxKinds'
 import { HoverTip } from './HoverTip'
 import { trailOutline } from './styleTrail'
 
-const SIZES = ['large', 'mid', 'small']
-const STYLES = ['value', 'blend', 'growth']
+export type { BoxKind } from './boxKinds'
+
+const KINDS = (Object.keys(BOXES) as BoxKind[]).map((kind) => ({
+  value: kind,
+  label: BOXES[kind].name
+}))
+
+/** Which box is shown, picked from its section's name, in Summary and in Drilldown alike. */
+export function BoxKindChoice({
+  value,
+  onChange
+}: {
+  value: BoxKind
+  onChange: (kind: BoxKind) => void
+}): ReactElement {
+  return <HeaderChoice choices={KINDS} value={value} onChange={onChange} label="Box" />
+}
 const CELL = 48
 /** How far each name's weight spreads around its place, in px. */
 const SPREAD = CELL * 0.6
@@ -24,7 +41,8 @@ const pinned = (position: number): number => Math.min(3, Math.max(0, position))
 type Weights = number[][]
 
 /**
- * Morningstar's style box (BU-294): size down, style across, shaded from
+ * Morningstar's style box (BU-294), or the theme box or style by theme box in
+ * its place (Karan, 2026-11-28 and 29): size down, style across, shaded from
  * the pane's grey to the accent by where the fund's weight sits, name by
  * name, so it reads as where the money is rather than as nine numbers. A circle
  * marks the fund's centre and a diamond the index's; the weights are in the
@@ -35,6 +53,7 @@ type Weights = number[][]
  * the run (Karan, 2026-11-26).
  */
 export function StyleBox({
+  kind = 'style',
   frame,
   positions,
   classification,
@@ -43,6 +62,7 @@ export function StyleBox({
   name,
   trail
 }: {
+  kind?: BoxKind
   frame: TableFrame | undefined
   /** Each held name's place and weight; the shading follows these when there are any. */
   positions: TableFrame | undefined
@@ -51,16 +71,16 @@ export function StyleBox({
   spec: StatisticSpec | undefined
   benchmarkIsIndex: boolean
   /** One name's place, on the same 0 to 3 scale as the books' centres. */
-  name?: { label: string; size: number; style: number } | undefined
+  name?: { label: string; down: number; across: number } | undefined
   /** The name's place at each rebalance, outlined together as where it has sat. */
-  trail?: readonly { size: number; style: number }[] | undefined
+  trail?: readonly { down: number; across: number }[] | undefined
 }): ReactElement {
   const outline = useMemo(
     () =>
       trailOutline(
         (trail ?? []).map((place) => ({
-          x: pinned(place.style) * CELL,
-          y: pinned(place.size) * CELL
+          x: pinned(place.across) * CELL,
+          y: pinned(place.down) * CELL
         })),
         REACH,
         SIDE
@@ -70,39 +90,41 @@ export function StyleBox({
   if (frame === undefined) return <p className="summary-profile-none type-11">Not worked out</p>
   const labelOf = (column: string, code: string): string =>
     spec?.columns?.find((candidate) => candidate.name === column)?.labels?.[code] ?? code
-  const fund = weightsOf(frame, 'fund')
-  const index = weightsOf(frame, 'index')
-  const names = positions === undefined ? [] : placedOf(positions)
+  const box = BOXES[kind]
+  const fund = weightsOf(frame, kind, 'fund')
+  const index = weightsOf(frame, kind, 'index')
+  const names = positions === undefined ? [] : placedOf(positions, kind)
   const heaviest = Math.max(...names.map((entry) => entry.fund), 0.0001)
-  const mine = centreOf(classification, 'fund')
-  const theirs = centreOf(classification, 'index')
-  const benchmark = benchmarkIsIndex ? undefined : centreOf(classification, 'benchmark')
+  const mine = centreOf(classification, kind, 'fund')
+  const theirs = centreOf(classification, kind, 'index')
+  const benchmark = benchmarkIsIndex ? undefined : centreOf(classification, kind, 'benchmark')
 
   return (
     <div className="style-box">
       <span />
       <div className="style-box-heads">
-        {STYLES.map((style) => (
-          <span key={style}>{labelOf('style', style)}</span>
+        {AXES[box.across].map((code) => (
+          <span key={code}>{labelOf(box.across, code)}</span>
         ))}
       </div>
       <div className="style-box-sides">
-        {SIZES.map((size) => (
-          <span key={size}>{labelOf('size', size)}</span>
+        {AXES[box.down].map((code) => (
+          <span key={code}>{labelOf(box.down, code)}</span>
         ))}
       </div>
       <HoverTip
         className="style-box-plot"
         tip={
           <StyleTip
+            kind={kind}
             fund={fund}
             index={index}
-            benchmark={benchmark === undefined ? undefined : weightsOf(frame, 'benchmark')}
+            benchmark={benchmark === undefined ? undefined : weightsOf(frame, kind, 'benchmark')}
             labelOf={labelOf}
           />
         }
       >
-        <svg width={SIDE} height={SIDE} role="img" aria-label="Style box">
+        <svg width={SIDE} height={SIDE} role="img" aria-label={box.title}>
           <defs>
             <clipPath id="style-box-clip">
               <rect width={SIDE} height={SIDE} />
@@ -124,8 +146,8 @@ export function StyleBox({
               .map((entry) => (
                 <circle
                   key={entry.name}
-                  cx={pinned(entry.style) * CELL}
-                  cy={pinned(entry.size) * CELL}
+                  cx={pinned(entry.across) * CELL}
+                  cy={pinned(entry.down) * CELL}
                   r={SPREAD}
                   fill="url(#style-box-glow)"
                   opacity={Math.min(1, (entry.fund / heaviest) * 0.9)}
@@ -157,8 +179,8 @@ export function StyleBox({
           {name !== undefined && (
             <circle
               className="style-box-name"
-              cx={pinned(name.style) * CELL}
-              cy={pinned(name.size) * CELL}
+              cx={pinned(name.across) * CELL}
+              cy={pinned(name.down) * CELL}
               r={5.5}
             />
           )}
@@ -239,12 +261,15 @@ export function BenchmarkMark({
   )
 }
 
-function weightsOf(frame: TableFrame, book: string): Weights {
+function weightsOf(frame: TableFrame, kind: BoxKind, book: string): Weights {
+  const { down, across } = BOXES[kind]
   const at = frame.columns.indexOf(book)
-  return SIZES.map((size) =>
-    STYLES.map((style) => {
-      const row = frame.data.find((cells) => cells[0] === size && cells[1] === style)
-      const value = row?.[at]
+  const downAt = frame.columns.indexOf(down)
+  const acrossAt = frame.columns.indexOf(across)
+  return AXES[down].map((row) =>
+    AXES[across].map((column) => {
+      const cells = frame.data.find((each) => each[downAt] === row && each[acrossAt] === column)
+      const value = cells?.[at]
       return typeof value === 'number' ? value : 0
     })
   )
@@ -252,19 +277,20 @@ function weightsOf(frame: TableFrame, book: string): Weights {
 
 interface Placed {
   name: string
-  size: number
-  style: number
+  down: number
+  across: number
   fund: number
   index: number
 }
 
-function placedOf(frame: TableFrame): Placed[] {
+function placedOf(frame: TableFrame, kind: BoxKind): Placed[] {
   const at = (name: string): number => frame.columns.indexOf(name)
   const number = (value: unknown): number => (typeof value === 'number' ? value : 0)
+  const { down, across } = BOXES[kind]
   return frame.data.map((cells) => ({
     name: String(cells[at('name')] ?? ''),
-    size: number(cells[at('size')]),
-    style: number(cells[at('style')]),
+    down: number(cells[at(down)]),
+    across: number(cells[at(across)]),
     fund: number(cells[at('fund')]),
     index: number(cells[at('index')])
   }))
@@ -273,40 +299,44 @@ function placedOf(frame: TableFrame): Placed[] {
 /** The engine's centre for a book, in the plot's pixels; the middle when it gives none. */
 function centreOf(
   frame: TableFrame | undefined,
+  kind: BoxKind,
   book: string
 ): { x: number; y: number } | undefined {
   if (frame === undefined) return undefined
   const row = frame.data.find((cells) => cells[0] === book)
-  const size = row?.[frame.columns.indexOf('size_centre')]
-  const style = row?.[frame.columns.indexOf('style_centre')]
-  if (typeof size !== 'number' || typeof style !== 'number') return undefined
-  return { x: pinned(style) * CELL, y: pinned(size) * CELL }
+  const down = row?.[frame.columns.indexOf(`${BOXES[kind].down}_centre`)]
+  const across = row?.[frame.columns.indexOf(`${BOXES[kind].across}_centre`)]
+  if (typeof down !== 'number' || typeof across !== 'number') return undefined
+  return { x: pinned(across) * CELL, y: pinned(down) * CELL }
 }
 
 function StyleTip({
+  kind,
   fund,
   index,
   benchmark,
   labelOf
 }: {
+  kind: BoxKind
   fund: Weights
   index: Weights
   /** Only for a benchmark other than the index. */
   benchmark: Weights | undefined
   labelOf: (column: string, code: string) => string
 }): ReactElement {
+  const { down, across } = BOXES[kind]
   const share = (weights: Weights, r: number, c: number): string =>
     percent((weights[r]?.[c] ?? 0) * 100, 1)
   return (
     <>
-      <div className="header-tip-title">Weight by size and style</div>
+      <div className="header-tip-title">{`Weight by ${down} and ${across}`}</div>
       <dl className="header-tip-params">
-        {SIZES.flatMap((size, r) =>
-          STYLES.map((style, c) => [
-            <dt key={`${size}-${style}-name`}>
-              {`${labelOf('size', size)} ${labelOf('style', style).toLowerCase()}`}
+        {AXES[down].flatMap((row, r) =>
+          AXES[across].map((code, c) => [
+            <dt key={`${row}-${code}-name`}>
+              {`${labelOf(down, row)} ${labelOf(across, code).toLowerCase()}`}
             </dt>,
-            <dd key={`${size}-${style}-value`}>
+            <dd key={`${row}-${code}-value`}>
               {`${share(fund, r, c)} fund · ${share(index, r, c)} index`}
               {benchmark !== undefined && ` · ${share(benchmark, r, c)} benchmark`}
             </dd>

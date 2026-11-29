@@ -12,47 +12,54 @@ const BY_UNIT: Partial<Record<Unit, (value: number, currency: string) => string>
   fraction: (value) => `${(value * 100).toFixed(1)}%`
 }
 
+/** A box's classification table and its columns' labels. */
+interface Classified {
+  frame: TableFrame | undefined
+  spec: StatisticSpec | undefined
+}
+
 /**
- * Beside the style box (BU-294): the fund's classification in Morningstar's
- * words, "Large blend", the index's under it, then the fund's fundamentals
- * against the index's. All the engine's; the classification is provisional
- * until py-beacon names it.
+ * Beside the box (BU-294): where the fund sits, its size and style in
+ * Morningstar's words and how thematic it is, "Large Value | Core",
+ * whichever box is shown (Karan, 2026-11-29), then its fundamentals against
+ * the index's. All the engine's; the classifications are provisional until
+ * py-beacon names them.
  */
 export function StyleProfile({
-  classification,
-  classificationSpec,
+  style,
+  theme,
   fundamentals,
   fundamentalsSpec,
   currency
 }: {
-  classification: TableFrame | undefined
-  classificationSpec: StatisticSpec | undefined
+  /** The style box's classification: the fund's size and style. */
+  style: Classified
+  /** The theme box's: how thematic the fund is. */
+  theme: Classified
   fundamentals: TableFrame | undefined
   /** The characteristics' columns, with each figure's label and unit. */
   fundamentalsSpec: StatisticSpec | undefined
   /** The run's own currency, which market cap is in. */
   currency: string
 }): ReactElement {
-  const labelOf = (column: string, code: string): string =>
-    classificationSpec?.columns?.find((candidate) => candidate.name === column)?.labels?.[code] ??
-    code
-  const classOf = (book: string): string | undefined => {
-    if (classification === undefined) return undefined
-    const row = classification.data.find((cells) => cells[0] === book)
-    const size = row?.[classification.columns.indexOf('size')]
-    const style = row?.[classification.columns.indexOf('style')]
-    if (typeof size !== 'string' || typeof style !== 'string') return undefined
-    return `${labelOf('size', size)} ${labelOf('style', style).toLowerCase()}`
-  }
-  const fund = classOf('fund')
-  const index = classOf('index')
+  const size = fundClass(style, 'size')
+  const styled = fundClass(style, 'style')
+  const themed = fundClass(theme, 'theme')
+  const sized = size === undefined || styled === undefined ? undefined : `${size} ${styled}`
 
   return (
     <div className="style-profile">
-      <div className="style-profile-class">
-        <span className="style-profile-name">{fund ?? 'Not classified'}</span>
-        {index !== undefined && (
-          <span className="style-profile-index type-11">{`The index is ${index.toLowerCase()}`}</span>
+      <div className="style-profile-name">
+        {sized === undefined && themed === undefined ? (
+          'Not classified'
+        ) : (
+          <>
+            {sized !== undefined && <span>{sized}</span>}
+            {sized !== undefined && themed !== undefined && (
+              <span className="style-profile-rule" aria-hidden="true" />
+            )}
+            {themed !== undefined && <span>{themed}</span>}
+          </>
         )}
       </div>
       {fundamentals !== undefined && (
@@ -60,6 +67,14 @@ export function StyleProfile({
       )}
     </div>
   )
+}
+
+/** The fund's cell on one axis, in the engine's words: "Large", "Value", "Core". */
+function fundClass(table: Classified, column: string): string | undefined {
+  const row = table.frame?.data.find((cells) => cells[0] === 'fund')
+  const code = row?.[table.frame?.columns.indexOf(column) ?? -1]
+  if (typeof code !== 'string') return undefined
+  return table.spec?.columns?.find((candidate) => candidate.name === column)?.labels?.[code] ?? code
 }
 
 interface FundamentalRow {

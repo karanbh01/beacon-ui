@@ -100,6 +100,12 @@ risk_distribution|Days at each risk rating and tracking band|Risk|table|-|perfor
 style_box|Style box|Portfolio|table|-|portfolio|-
 style_positions|Style box positions|Portfolio|table|-|portfolio|-
 style_classification|Style classification|Portfolio|table|-|portfolio|-
+theme_box|Theme box|Portfolio|table|-|portfolio|-
+theme_positions|Theme box positions|Portfolio|table|-|portfolio|-
+theme_classification|Theme classification|Portfolio|table|-|portfolio|-
+style_theme_box|Style by theme box|Portfolio|table|-|portfolio|-
+style_theme_positions|Style by theme box positions|Portfolio|table|-|portfolio|-
+style_theme_classification|Style by theme classification|Portfolio|table|-|portfolio|-
 holdings_distribution|Days at each holdings count|Portfolio|table|-|portfolio|-
 group_weights|Group weights|Portfolio|table|-|portfolio|-
 group_exposures|Sector and country weights|Portfolio|table|-|portfolio|-
@@ -123,6 +129,7 @@ futures_trading|Futures trading|Futures|table|-|portfolio|-
 futures_basis|Futures basis|Futures|series|bps|portfolio|-
 futures_basis_risk|Futures basis risk|Futures|figures|fraction|portfolio|-
 factor_exposures|Factor exposures|Factors|table|-|risk|-
+thematic_exposures|Thematic exposures|Factors|table|-|risk|-
 factor_returns|Factor returns|Factors|table|-|risk|-
 factor_betas|Factor betas|Factors|figures|ratio|risk|M
 value_at_risk|Value at risk|Value at risk|figures|fraction|risk|M
@@ -157,6 +164,31 @@ implementation_breakdown|Implementation breakdown|Attribution|table|-|attributio
 
 const col = (name: string, label: string, unit: string | null = null) => ({ name, label, unit })
 const BOOK_NAMES = { fund: 'Fund', index: 'Index', benchmark: 'Benchmark' }
+/** The default risk model's factors (BN-488), and the first themes (Karan, 2026-11-28). */
+export const EXPOSED_FACTORS: Record<string, string> = {
+  market: 'Market',
+  size: 'Size',
+  value: 'Value',
+  momentum: 'Momentum',
+  growth: 'Growth',
+  quality: 'Quality'
+}
+export const EXPOSED_THEMES: Record<string, string> = {
+  ai: 'AI',
+  clean_energy: 'Clean energy',
+  space: 'Space',
+  biotechnology: 'Biotechnology'
+}
+export const LOADING_BOOKS = ['fund', 'index', 'benchmark', 'active']
+/** A column a book and factor, `fund/size`, labelled with the factor's name. */
+function loadingColumns(names: Record<string, string>): ReturnType<typeof col>[] {
+  return LOADING_BOOKS.flatMap((book) =>
+    Object.entries(names).map(([code, label]) => col(`${book}/${code}`, label, 'ratio'))
+  )
+}
+/** The theme box's columns, core to thematic. */
+const THEMED = { core: 'Core', mixed: 'Mixed', thematic: 'Thematic' }
+const STYLED = { value: 'Value', blend: 'Blend', growth: 'Growth' }
 /** The correlation tables' series: the books, then the provisional market stand-ins. */
 const SERIES_LABELS: Record<string, string> = {
   fund: 'Fund',
@@ -236,6 +268,60 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
     col('name', 'Name'),
     col('size', 'Size position'),
     col('style', 'Style position'),
+    col('fund', 'Fund', 'fraction'),
+    col('index', 'Index', 'fraction'),
+    col('benchmark', 'Benchmark', 'fraction')
+  ],
+  // Provisional (Karan, 2026-11-28): the theme box's three tables, shaped as
+  // the style box's, with how thematic a name is across in place of style.
+  theme_classification: [
+    {
+      ...col('portfolio', 'Portfolio'),
+      labels: { fund: 'Fund', index: 'Index', benchmark: 'Benchmark' }
+    },
+    { ...col('size', 'Size'), labels: { large: 'Large', mid: 'Mid', small: 'Small' } },
+    { ...col('theme', 'Theme'), labels: THEMED },
+    col('size_centre', 'Size centre'),
+    col('theme_centre', 'Theme centre')
+  ],
+  theme_positions: [
+    col('name', 'Name'),
+    col('size', 'Size position'),
+    col('theme', 'Theme position'),
+    col('fund', 'Fund', 'fraction'),
+    col('index', 'Index', 'fraction'),
+    col('benchmark', 'Benchmark', 'fraction')
+  ],
+  theme_box: [
+    { ...col('size', 'Size'), labels: { large: 'Large', mid: 'Mid', small: 'Small' } },
+    { ...col('theme', 'Theme'), labels: THEMED },
+    col('fund', 'Fund', 'fraction'),
+    col('index', 'Index', 'fraction'),
+    col('benchmark', 'Benchmark', 'fraction')
+  ],
+  // Provisional (Karan, 2026-11-29): style down and theme across, the same
+  // three tables with a column named for each axis.
+  style_theme_classification: [
+    {
+      ...col('portfolio', 'Portfolio'),
+      labels: { fund: 'Fund', index: 'Index', benchmark: 'Benchmark' }
+    },
+    { ...col('style', 'Style'), labels: STYLED },
+    { ...col('theme', 'Theme'), labels: THEMED },
+    col('style_centre', 'Style centre'),
+    col('theme_centre', 'Theme centre')
+  ],
+  style_theme_positions: [
+    col('name', 'Name'),
+    col('style', 'Style position'),
+    col('theme', 'Theme position'),
+    col('fund', 'Fund', 'fraction'),
+    col('index', 'Index', 'fraction'),
+    col('benchmark', 'Benchmark', 'fraction')
+  ],
+  style_theme_box: [
+    { ...col('style', 'Style'), labels: STYLED },
+    { ...col('theme', 'Theme'), labels: THEMED },
     col('fund', 'Fund', 'fraction'),
     col('index', 'Index', 'fraction'),
     col('benchmark', 'Benchmark', 'fraction')
@@ -473,12 +559,12 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
   ],
   etf_premium: [col('measure', 'Measure'), col('value', 'Value', 'fraction')],
   futures_trading: [col('measure', 'Measure'), col('value', 'Value', 'money')],
-  factor_exposures: [
-    col('factor', 'Factor'),
-    col('fund', 'Fund', 'ratio'),
-    col('index', 'Index', 'ratio'),
-    col('active', 'Active', 'ratio')
-  ],
+  // py-beacon's: each book's standardised exposure at each rebalance, a
+  // column a book and factor; the index's and benchmark's are asked for, the
+  // engine has the fund's and the active ones.
+  factor_exposures: loadingColumns(EXPOSED_FACTORS),
+  // Provisional (Karan, 2026-11-29): the themes' scores, shaped alike.
+  thematic_exposures: loadingColumns(EXPOSED_THEMES),
   factor_returns: [
     col('factor', 'Factor'),
     col('return', 'Return', 'fraction'),

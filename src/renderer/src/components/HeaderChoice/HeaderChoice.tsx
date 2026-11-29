@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
-import { OpenChevron } from '../index-overview/Implementation'
-import '../../components/MenuButton/MenuButton.css'
+import { OpenChevron } from '../../views/index-overview/Implementation'
+import '../MenuButton/MenuButton.css'
+import './HeaderChoice.css'
 
 export interface Choice<T extends string> {
   value: T
@@ -12,10 +13,10 @@ export interface Choice<T extends string> {
 const DROP = 4
 
 /**
- * A column's name that switches what the column shows, from a short list
- * under it (Karan, 2026-11-28), with the chevron a row opens on. The list is
- * drawn over the page rather than in the head, whose cells clip, as the
- * table's own column menu is.
+ * A column's or a section's name that switches what it shows, from a short
+ * list under it (Karan, 2026-11-28), with the chevron a row opens on. The
+ * list is drawn over the page rather than in the head, whose cells clip, as
+ * the table's own column menu is.
  */
 export function HeaderChoice<T extends string>({
   choices,

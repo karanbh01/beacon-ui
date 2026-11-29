@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { GroupedBarChart } from '../../charts/GroupedBarChart'
 import { seriesColor } from '../../charts/theme'
+import { HeaderChoice } from '../../components/HeaderChoice/HeaderChoice'
 import { Section } from '../../components/Section/Section'
 import { Select } from '../../components/Select/Select'
 import { Table } from '../../components/Table/Table'
@@ -8,7 +9,6 @@ import { useThemeMode } from '../../state/theme'
 import type { InstrumentProfile } from '../shared/beaconQueries'
 import { shortMonth } from '../shared/indexMetrics'
 import { ExposureRange, type Range, type Scale } from './ExposureRange'
-import { HeaderChoice } from './HeaderChoice'
 import { columnOf, dayOf, missingOf, numberIn, partOf, type Part } from './profile'
 
 /** A beta whose t-statistic is under this is noise more than signal, and is greyed. */

@@ -52,6 +52,30 @@ test('the top says what the name is and how the fund holds it', async ({ window 
   await expect(weights.locator('.active-token')).toHaveCount(5)
 })
 
+test('the name has a place in the theme box as in the style box', async ({ window }) => {
+  await drill(window, 'TECH10', 'AAPL')
+  const placing = window.locator('.drilldown-placing')
+
+  await expect(placing.getByRole('img', { name: 'Style box' })).toBeVisible()
+  await placing.getByRole('button', { name: 'Style' }).click()
+  await window.getByRole('menuitem', { name: 'Theme', exact: true }).click()
+  await expect(placing.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible()
+  const box = placing.getByRole('img', { name: 'Theme box' })
+  await expect(box).toBeVisible()
+  await expect(box.locator('.style-box-name')).toHaveCount(1)
+  await expect(box.locator('.style-box-trail')).toHaveCount(1)
+  await expect(placing.locator('.style-box-legend')).toContainText('AAPL')
+
+  // And in the style by theme box, style down and theme across (Karan, 2026-11-29).
+  await placing.getByRole('button', { name: 'Theme' }).click()
+  await window.getByRole('menuitem', { name: 'Style × theme' }).click()
+  const crossed = placing.getByRole('img', { name: 'Style by theme box' })
+  await expect(crossed).toBeVisible()
+  await expect(placing.locator('.style-box-sides span')).toHaveText(['Value', 'Blend', 'Growth'])
+  await expect(crossed.locator('.style-box-name')).toHaveCount(1)
+  await expect(crossed.locator('.style-box-trail')).toHaveCount(1)
+})
+
 test('a benchmark that is the index is one column and one line', async ({ window }) => {
   await drill(window, 'US-QUALITY', 'CMP000')
   const view = window.locator('.drilldown-view')

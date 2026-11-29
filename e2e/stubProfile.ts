@@ -379,6 +379,67 @@ function style(name: Name): Part {
   }
 }
 
+/**
+ * Its place in the theme box at each rebalance (provisional, 2026-11-28):
+ * its size as in the style box, and across how thematic it is, three times
+ * its highest theme score at the latest scoring by then, so it agrees with
+ * the Exposures face.
+ */
+function theme(name: Name, style: Part): Part {
+  const scored = thematicExposures(name)
+  let previous = ''
+  return {
+    columns: [
+      col('size_position', 'Size position'),
+      col('theme_position', 'Theme position'),
+      col('size', 'Size', null, { large: 'Large', mid: 'Mid', small: 'Small' }),
+      col('theme', 'Theme', null, {
+        core: 'Core',
+        mixed: 'Mixed',
+        thematic: 'Thematic'
+      }),
+      col('moved', 'Moved box')
+    ],
+    dates: style.dates,
+    data: style.data.map((row, at) => {
+      const date = style.dates[at] ?? ''
+      const latest = scored.dates.filter((day) => day <= date).length - 1
+      const scores = (scored.data[Math.max(0, latest)] ?? []).map(Number)
+      const across = Math.min(2.95, Math.max(0.05, 3 * Math.max(0, ...scores)))
+      const code = across < 1 ? 'core' : across < 2 ? 'mixed' : 'thematic'
+      const cell = `${String(row[2])}/${code}`
+      const moved = previous !== '' && previous !== cell
+      previous = cell
+      return [Number(row[0] ?? 0), Number(across.toFixed(3)), row[2] ?? null, code, moved]
+    })
+  }
+}
+
+/**
+ * Its place in the style by theme box (provisional, 2026-11-29): its style
+ * position down and its theme position across, at the same rebalances.
+ */
+function styleTheme(style: Part, themed: Part): Part {
+  let previous = ''
+  return {
+    columns: [
+      col('style_position', 'Style position'),
+      col('theme_position', 'Theme position'),
+      col('style', 'Style', null, { value: 'Value', blend: 'Blend', growth: 'Growth' }),
+      col('theme', 'Theme', null, { core: 'Core', mixed: 'Mixed', thematic: 'Thematic' }),
+      col('moved', 'Moved box')
+    ],
+    dates: style.dates,
+    data: style.data.map((row, at) => {
+      const across = themed.data[at] ?? []
+      const cell = `${String(row[3])}/${String(across[3])}`
+      const moved = previous !== '' && previous !== cell
+      previous = cell
+      return [row[1] ?? null, across[1] ?? null, row[3] ?? null, across[3] ?? null, moved]
+    })
+  }
+}
+
 function keyData(name: Name): Part {
   const cap = 80e9 + 2.5e12 * name.next() ** 2
   return {
@@ -665,6 +726,20 @@ export function profileOf(
   const name = nameOf(identifier, level)
   const by = query.get('by') ?? 'quarter'
   const picked = selection(name)
+  // In the order they always were, so the theme box moves none of the others' figures.
+  const modelledParts = {
+    rebalance_weights: rebalanceWeights(name),
+    daily_weights: dailyWeights(name),
+    attribution: attribution(name, by),
+    risk: risk(name),
+    liquidity: liquidity(name),
+    factor_exposures: factorExposures(name),
+    factor_betas: factorBetas(name),
+    thematic_exposures: thematicExposures(name),
+    thematic_betas: thematicBetas(name)
+  }
+  const styled = style(name)
+  const themed = theme(name, styled)
   return {
     identifier,
     currency: 'USD',
@@ -676,16 +751,10 @@ export function profileOf(
     // The run's selection.near_miss (BN-485).
     near_miss: 0.1,
     parts: {
-      rebalance_weights: rebalanceWeights(name),
-      daily_weights: dailyWeights(name),
-      attribution: attribution(name, by),
-      risk: risk(name),
-      liquidity: liquidity(name),
-      factor_exposures: factorExposures(name),
-      factor_betas: factorBetas(name),
-      thematic_exposures: thematicExposures(name),
-      thematic_betas: thematicBetas(name),
-      style: style(name),
+      ...modelledParts,
+      style: styled,
+      theme: themed,
+      style_theme: styleTheme(styled, themed),
       key_data: keyData(name),
       corporate_actions: corporateActions(name),
       trades: trades(name),

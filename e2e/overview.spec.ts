@@ -60,6 +60,62 @@ test('summary draws the run, the index beside it, and the engine’s figures', a
   await expect(view.locator('.summary-table')).toContainText('SI')
 })
 
+test('exposures are by sector, country, factor and theme', async ({ window }) => {
+  await openOverview(window, 'TECH10')
+  const exposures = window.locator('.exposures')
+  const names = exposures.locator('.exposure-name')
+
+  await expect(exposures.getByRole('radio')).toHaveText(['Sector', 'Country', 'Factor', 'Theme'])
+  await expect(names.first()).toHaveText('Information technology')
+
+  // The risk model's factors in its order, either side of zero (Karan, 2026-11-29).
+  await exposures.getByRole('radio', { name: 'Factor' }).click()
+  await expect(names).toHaveText(['Market', 'Size', 'Value', 'Momentum', 'Growth', 'Quality'])
+  await expect(exposures.locator('.exposure-zero').first()).toBeVisible()
+  await names.filter({ hasText: 'Momentum' }).hover()
+  await expect(window.locator('.header-tip-title')).toHaveText('Momentum')
+  await expect(window.locator('.header-tip-params')).toContainText('Active')
+
+  await exposures.getByRole('radio', { name: 'Theme' }).click()
+  await expect(names).toHaveText(['AI', 'Clean energy', 'Space', 'Biotechnology'])
+})
+
+test('the style box gives way to the theme box, core to thematic', async ({ window }) => {
+  await openOverview(window, 'TECH10')
+  const pair = window.locator('.summary-profile-pair')
+
+  await expect(pair.locator('.style-box-heads span')).toHaveText(['Value', 'Blend', 'Growth'])
+  await pair.getByRole('button', { name: 'Style' }).click()
+  await window.getByRole('menuitem', { name: 'Theme', exact: true }).click()
+  await expect(pair.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible()
+  await expect(pair.getByRole('img', { name: 'Theme box' })).toBeVisible()
+  await expect(pair.locator('.style-box-heads span')).toHaveText(['Core', 'Mixed', 'Thematic'])
+  await expect(pair.locator('.style-box-sides span')).toHaveText(['Large', 'Mid', 'Small'])
+  // The fund's place beside it stays put, whichever box is shown (Karan, 2026-11-29).
+  const place = pair.locator('.style-profile-name')
+  await expect(place).toHaveText(/^(Large|Mid|Small) (Value|Blend|Growth)(Core|Mixed|Thematic)$/)
+  const shown = await place.textContent()
+  await pair.getByRole('button', { name: 'Theme' }).click()
+  await window.getByRole('menuitem', { name: 'Style', exact: true }).click()
+  await expect(place).toHaveText(shown ?? '')
+  await expect(pair.getByText(/^The index is/)).toHaveCount(0)
+})
+
+test('the style by theme box has style down and theme across', async ({ window }) => {
+  await openOverview(window, 'TECH10')
+  const pair = window.locator('.summary-profile-pair')
+
+  await pair.getByRole('button', { name: 'Style' }).click()
+  await window.getByRole('menuitem', { name: 'Style × theme' }).click()
+  await expect(pair.getByRole('img', { name: 'Style by theme box' })).toBeVisible()
+  await expect(pair.locator('.style-box-heads span')).toHaveText(['Core', 'Mixed', 'Thematic'])
+  await expect(pair.locator('.style-box-sides span')).toHaveText(['Value', 'Blend', 'Growth'])
+  await expect(pair.locator('.style-box-fund')).not.toHaveCount(0)
+  await expect(pair.locator('.style-profile-name')).toHaveText(
+    /^(Large|Mid|Small) (Value|Blend|Growth)(Core|Mixed|Thematic)$/
+  )
+})
+
 test('a strategy never run says so, and offers to back-test it', async ({ window }) => {
   // TECH10-OPT is stored and has no run, and every view is a run's (0.9.0).
   await openOverview(window, 'TECH10-OPT')
