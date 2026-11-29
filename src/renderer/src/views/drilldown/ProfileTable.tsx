@@ -1,6 +1,16 @@
 import type { ReactElement, ReactNode } from 'react'
 import { Table, type Column } from '../../components/Table/Table'
-import { cellText, columnOf, dayOf, missingOf, partOf, signTone, type ProfileRow } from './profile'
+import {
+  cellText,
+  columnOf,
+  dayOf,
+  missingOf,
+  partOf,
+  signTone,
+  type Cell,
+  type Part,
+  type ProfileRow
+} from './profile'
 import type { InstrumentProfile } from '../shared/beaconQueries'
 
 /** A column of a part to show, and how wide; `signed` colours it by sign. */
@@ -10,6 +20,8 @@ export interface Shown {
   signed?: boolean
   /** In place of the engine's label, where it is long for the column. */
   header?: string
+  /** A class for a value's colour, as a trade's side is green or red. */
+  tone?: (value: Cell) => string | undefined
 }
 
 /**
@@ -37,8 +49,35 @@ export function ProfileTable({
   const part = partOf(profile, name)
   if (part === undefined)
     return <p className="drilldown-none type-11">{missingOf(profile, name)}</p>
+  return (
+    <PartTable
+      part={part}
+      currency={profile?.currency ?? ''}
+      shown={shown}
+      dateHeader={dateHeader}
+      maxBodyHeight={maxBodyHeight}
+      {...(extra === undefined ? {} : { extra })}
+    />
+  )
+}
+
+/** A part already in hand, as ProfileTable draws one: a joined one, say. */
+export function PartTable({
+  part,
+  currency,
+  shown,
+  dateHeader = 'Date',
+  maxBodyHeight = 300,
+  extra
+}: {
+  part: Part
+  currency: string
+  shown: readonly Shown[]
+  dateHeader?: string
+  maxBodyHeight?: number
+  extra?: Column<ProfileRow & { id: string }>
+}): ReactElement {
   if (part.rows.length === 0) return <p className="drilldown-none type-11">None over this run.</p>
-  const currency = profile?.currency ?? ''
   const rows = part.rows.map((row, at) => ({ ...row, id: `${row.date}-${String(at)}` })).reverse()
   const columns: Column<ProfileRow & { id: string }>[] = [
     { key: 'date', header: dateHeader, width: 86, render: (row) => dayOf(row.date) },
@@ -55,11 +94,8 @@ export function ProfileTable({
           wrapHeader: true,
           render: (row): ReactNode => {
             const value = row.values[each.name] ?? null
-            return (
-              <span className={each.signed === true ? signTone(value) : undefined}>
-                {cellText(column, value, currency)}
-              </span>
-            )
+            const tone = each.tone?.(value) ?? (each.signed === true ? signTone(value) : undefined)
+            return <span className={tone}>{cellText(column, value, currency)}</span>
           }
         }
       }),

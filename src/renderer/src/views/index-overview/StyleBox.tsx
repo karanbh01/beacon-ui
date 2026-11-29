@@ -208,7 +208,7 @@ export function StyleBox({
                 rx={4.5}
               />
             </svg>
-            Over the run
+            All periods
           </span>
         )}
         <span>

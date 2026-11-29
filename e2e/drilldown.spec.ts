@@ -37,6 +37,11 @@ test('the top says what the name is and how the fund holds it', async ({ window 
   await expect(head.getByText('Held since')).toBeVisible()
   await expect(head.getByText('Rebalances held')).toBeVisible()
   await expect(head.locator('.drilldown-name-style .active-token')).toHaveText(/^(OW|UW)$/)
+  // Both words of its box capitalised, "Large Value" (Karan, 2026-11-29).
+  await expect(head.locator('.drilldown-name-style')).toHaveText(
+    /^(Large|Mid|Small) (Value|Blend|Growth)(OW|UW)$/
+  )
+  await expect(head.locator('.level-chart-legend')).toContainText('Fund weight')
 
   for (const title of ['Weight', 'Active weight', 'Style']) {
     await expect(head.getByRole('heading', { name: title, exact: true })).toBeVisible()
@@ -65,6 +70,7 @@ test('the name has a place in the theme box as in the style box', async ({ windo
   await expect(box.locator('.style-box-name')).toHaveCount(1)
   await expect(box.locator('.style-box-trail')).toHaveCount(1)
   await expect(placing.locator('.style-box-legend')).toContainText('AAPL')
+  await expect(placing.locator('.style-box-legend')).toContainText('All periods')
 
   // And in the style by theme box, style down and theme across (Karan, 2026-11-29).
   await placing.getByRole('button', { name: 'Theme' }).click()
@@ -90,7 +96,8 @@ test('Summary pages return and risk by period', async ({ window }) => {
   await drill(window, 'TECH10', 'AAPL')
   const view = window.locator('.drilldown-view')
 
-  await expect(view.getByText('All periods', { exact: true })).toBeVisible()
+  // The style box's key above says All periods too; the table's is the later one.
+  await expect(view.getByText('All periods', { exact: true }).last()).toBeVisible()
   for (const name of ['AAPL', 'vs. Fund', 'vs. Index', 'vs. BM']) {
     await expect(view.getByRole('columnheader', { name, exact: true }).first()).toBeVisible()
   }
@@ -167,6 +174,10 @@ test('corporate actions are a face of their own', async ({ window }) => {
   await view.getByRole('radio', { name: 'Trading' }).click()
   await expect(view.getByRole('heading', { name: 'Trades' })).toBeVisible()
   await expect(view.getByRole('heading', { name: 'Corporate actions' })).toHaveCount(0)
+  // One table: each trade with the liquidity at its rebalance, buys green and sells red (Karan, 2026-11-29).
+  await expect(view.getByRole('heading', { name: 'Liquidity at each rebalance' })).toHaveCount(0)
+  await expect(view.getByRole('columnheader', { name: 'Days to sell' })).toBeVisible()
+  await expect(view.locator('.drilldown-up', { hasText: /^Buy$|^BUY$/ }).first()).toBeVisible()
 })
 
 test('contribution comes by rebalance period as well as by calendar', async ({ window }) => {

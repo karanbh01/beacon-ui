@@ -158,7 +158,7 @@ export function DrilldownHead({
               ? {}
               : {
                   overlay: {
-                    label: 'Weight in the fund',
+                    label: 'Fund weight',
                     points: weights,
                     kind: 'bars' as const,
                     format: (value: number) => `${value.toFixed(2)}%`
@@ -274,13 +274,13 @@ function ActiveToken({
   )
 }
 
-/** The name's latest box in words, as "Large growth"; nothing for a name never classified. */
+/** The name's latest box in words, as "Large Growth" (Karan, 2026-11-29); nothing for a name never classified. */
 function boxOf(style: Part | undefined): string {
   const latest = latestWith(style, 'size')
   if (latest === undefined) return ''
   const size = cellText(columnOf(style, 'size'), latest.values.size ?? null, '')
   const kind = cellText(columnOf(style, 'style'), latest.values.style ?? null, '')
-  return `${size} ${kind.toLowerCase()}`
+  return `${size} ${kind}`
 }
 
 /**
