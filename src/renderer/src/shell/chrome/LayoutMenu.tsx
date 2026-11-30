@@ -18,6 +18,8 @@ export interface LayoutMenuProps {
    */
   presets?: readonly Preset[]
   onApplyPreset?: (id: string) => void
+  /** A preset opened as a tab of its own, beside the page's arrangement. */
+  onOpenAsTab?: (id: string) => void
 }
 
 /** The 24x24 glyph, drawn from the option's own pane rectangles. */
@@ -47,7 +49,8 @@ export function LayoutMenu({
   value,
   onSelect,
   presets = [],
-  onApplyPreset
+  onApplyPreset,
+  onOpenAsTab
 }: LayoutMenuProps): ReactElement {
   return (
     <Popover open={open} onClose={onClose} label="Layout" className="layout-menu">
@@ -94,18 +97,33 @@ export function LayoutMenu({
       */}
       <div className="layout-menu-presets">
         {presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="popover-row layout-menu-preset"
-            onClick={() => {
-              onApplyPreset?.(preset.id)
-              onClose()
-            }}
-          >
-            <span className="layout-menu-preset-name">{preset.name}</span>
-            <span className="popover-row-meta">{preset.code}</span>
-          </button>
+          <div key={preset.id} className="layout-menu-preset-row">
+            <button
+              type="button"
+              className="popover-row layout-menu-preset"
+              onClick={() => {
+                onApplyPreset?.(preset.id)
+                onClose()
+              }}
+            >
+              <span className="layout-menu-preset-name">{preset.name}</span>
+              <span className="popover-row-meta">{preset.code}</span>
+            </button>
+            {/* Beside the page's arrangement rather than in place of it (Karan, 2026-11-29). */}
+            {onOpenAsTab !== undefined && (
+              <button
+                type="button"
+                className="preset-as-tab type-11"
+                aria-label={`Open ${preset.name} as a tab`}
+                onClick={() => {
+                  onOpenAsTab(preset.id)
+                  onClose()
+                }}
+              >
+                Open as tab
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </Popover>

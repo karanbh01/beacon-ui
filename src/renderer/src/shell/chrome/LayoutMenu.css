@@ -1,5 +1,10 @@
-/* Figma 119:2 — 12px padding, 10px between the row, rule and presets. */
+/*
+ * Figma 119:2 — 12px padding, 10px between the row, rule and presets. As
+ * wide as its contents: it hangs from a small icon, so it would otherwise
+ * shrink to the row of layouts and cut the preset names short.
+ */
 .layout-menu {
+  width: max-content;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -85,15 +90,34 @@
  * longest of them and every code start at the same place. Each row stays its
  * own element, so the hover wash is still a row rather than a cell.
  */
+/* A third track for Open as tab, at the row's end. */
 .layout-menu-presets {
   display: grid;
-  grid-template-columns: minmax(0, max-content) 1fr;
+  grid-template-columns: minmax(0, max-content) 1fr auto;
   width: 100%;
+}
+
+/* The row is the hover wash, so both of its buttons sit on one. */
+.layout-menu-preset-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.layout-menu-preset-row:hover,
+.layout-menu-preset-row:focus-within {
+  background: var(--sidebar-active-bg);
+}
+
+.layout-menu-preset-row .popover-row:hover,
+.layout-menu-preset-row .popover-row:focus-visible {
+  background: none;
 }
 
 .layout-menu-preset {
   display: grid;
-  grid-column: 1 / -1;
+  grid-column: 1 / 3;
   grid-template-columns: subgrid;
   gap: 12px;
   align-items: center;

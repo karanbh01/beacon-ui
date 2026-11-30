@@ -1,5 +1,6 @@
 import { layoutFor, useChrome } from '../state/chrome'
 import { currentPane, useCurrentPane } from '../state/currentPane'
+import { basePage } from '../state/presetTabs'
 import { activeTab, tabsForPane } from '../state/tabs.logic'
 import { useWorkspace } from '../state/tabs.store'
 import { paneInDirection, panesFor, type Direction } from './paneGrid'
@@ -12,9 +13,12 @@ import { SIDEBAR_PAGES } from './pages'
  * not use is left to whoever else wants it.
  */
 
-/** Panes on a page that has them; Home and Guides have none. */
+/**
+ * Panes on a page that has them; Home and Guides have none. `page` may be a
+ * preset opened as a tab, whose panes are its own.
+ */
 export function pagePanes(page: string): ReturnType<typeof panesFor> {
-  if (!SIDEBAR_PAGES.some((entry) => entry.id === page)) return []
+  if (!SIDEBAR_PAGES.some((entry) => entry.id === basePage(page))) return []
   return panesFor(layoutFor(useChrome.getState().layoutByPage, page))
 }
 

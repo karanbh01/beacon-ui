@@ -9,6 +9,8 @@ import './PresetDialog.css'
 export interface PresetDialogProps {
   /** The page whose arrangement is being saved. Presets belong to one. */
   page: string
+  /** Where it is read, when that is a preset opened as a tab on the page. */
+  from?: string
   /** What was saved, so the app can confirm it and show the code (BU-120). */
   onSaved?: (preset: Preset) => void
   onClose: () => void
@@ -23,7 +25,7 @@ export interface PresetDialogProps {
  * it — two routes to the same act, one of them two clicks deeper, is a worse
  * answer than one obvious route.
  */
-export function PresetDialog({ page, onSaved, onClose }: PresetDialogProps): ReactElement {
+export function PresetDialog({ page, from, onSaved, onClose }: PresetDialogProps): ReactElement {
   const [name, setName] = useState('')
   const input = useRef<HTMLInputElement>(null)
 
@@ -69,7 +71,7 @@ export function PresetDialog({ page, onSaved, onClose }: PresetDialogProps): Rea
 
   const commit = (): void => {
     if (trimmed === '' || clash) return
-    const stored = save(trimmed, page, wanted)
+    const stored = save(trimmed, page, wanted, from)
     if (stored !== undefined) onSaved?.(stored)
     onClose()
   }
@@ -158,7 +160,7 @@ export function PresetDialog({ page, onSaved, onClose }: PresetDialogProps): Rea
                     className="preset-overwrite type-11"
                     aria-label={`Overwrite ${preset.name}`}
                     onClick={() => {
-                      const stored = overwrite(preset.id)
+                      const stored = overwrite(preset.id, from)
                       if (stored !== undefined) onSaved?.(stored)
                       onClose()
                     }}

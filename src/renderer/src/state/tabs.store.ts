@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import * as logic from './tabs.logic'
+import { closeOpened, selectShowing, showArrangement, shownPage } from './presetTabs'
 import type { OpenTabInput } from './tabs.logic'
 import type { Tab, WorkspaceState } from './tabs.types'
 
@@ -54,7 +55,7 @@ export function migrateWorkspace(stored: unknown): WorkspaceState {
     ])
   )
 
-  return { tabs, activeByPane, closed: [], activatedAt: {} }
+  return { tabs, activeByPane, opened: [], shownByPage: {}, closed: [], activatedAt: {} }
 }
 
 export interface WorkspaceStore extends WorkspaceState {
@@ -72,6 +73,10 @@ export interface WorkspaceStore extends WorkspaceState {
   setDirty: (id: string, dirty: boolean) => void
   /** Close every tab on a page (BU-121). */
   resetPage: (page: string) => void
+  /** Show one of the page's opened presets, or with none its own arrangement. */
+  showArrangement: (page: string, openedId: string | undefined) => void
+  /** Close a preset opened as a tab, and its tabs with it. */
+  closeOpened: (openedId: string) => void
   openOrRetarget: (request: {
     page: string
     viewKind: string
@@ -103,7 +108,7 @@ export const useWorkspace = create<WorkspaceStore>()(
         set((state) => logic.reopenTab(state))
       },
       selectTab: (id, pane) => {
-        set((state) => logic.selectTab(state, id, pane))
+        set((state) => selectShowing(state, id, pane))
       },
       moveTab: (id, pane, index, paneCount) => {
         set((state) => logic.moveTab(state, id, pane, index, paneCount))
@@ -126,8 +131,18 @@ export const useWorkspace = create<WorkspaceStore>()(
       setDirty: (id, dirty) => {
         set((state) => logic.setDirty(state, id, dirty))
       },
+      // Into whatever the page has on screen: a view opened while a preset's
+      // tab is showing opens in that copy, where it can be seen.
       openOrRetarget: (request) => {
-        set((state) => logic.openOrRetarget(state, request))
+        set((state) =>
+          logic.openOrRetarget(state, { ...request, page: shownPage(state, request.page) })
+        )
+      },
+      showArrangement: (page, openedId) => {
+        set((state) => showArrangement(state, page, openedId))
+      },
+      closeOpened: (openedId) => {
+        set((state) => closeOpened(state, openedId))
       },
       resetPage: (page) => {
         set((state) => logic.resetPage(state, page))
@@ -142,7 +157,12 @@ export const useWorkspace = create<WorkspaceStore>()(
       version: WORKSPACE_VERSION,
       // Closed tabs are a session-scoped undo buffer, not workspace state —
       // reopening something from three days ago is surprising, not helpful.
-      partialize: (state) => ({ tabs: state.tabs, activeByPane: state.activeByPane }),
+      partialize: (state) => ({
+        tabs: state.tabs,
+        activeByPane: state.activeByPane,
+        opened: state.opened,
+        shownByPage: state.shownByPage
+      }),
       migrate: (persisted) => migrateWorkspace(persisted)
     }
   )

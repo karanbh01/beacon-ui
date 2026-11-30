@@ -129,3 +129,31 @@
 .popover-row-success {
   color: var(--success);
 }
+
+/*
+ * A preset's Open as tab (Karan, 2026-11-29), in the layout menu and the
+ * presets pop-up. Out of sight until its row is pointed at or reached, so a
+ * list of presets still reads as a list of names and codes.
+ */
+.preset-as-tab {
+  padding: 3px 12px;
+  font-family: var(--font-ui);
+  color: var(--text-muted);
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+:hover > .preset-as-tab,
+:focus-within > .preset-as-tab,
+[aria-selected='true'] ~ .preset-as-tab {
+  opacity: 1;
+}
+
+.preset-as-tab:hover,
+.preset-as-tab:focus-visible {
+  color: var(--accent);
+  outline: none;
+}

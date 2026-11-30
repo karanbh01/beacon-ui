@@ -12,6 +12,8 @@ import { PaneHost } from './shell/PaneHost'
 import { DataSourcesDialog, type SourcesStart } from './shell/DataSourcesDialog'
 import { PresetDialog } from './shell/PresetDialog'
 import { PresetSaved } from './shell/PresetSaved'
+import { PresetTabs } from './shell/PresetTabs'
+import { openedOn, shownPage } from './state/presetTabs'
 import { HomeView } from './views/home/HomeView'
 import { useEngineChangelog } from './views/shared/queries'
 import { inOrder, startJobRecorder } from './views/home/jobActivity'
@@ -76,6 +78,9 @@ function AppBody(): ReactElement {
   const work = useBackgroundWork()
   const changelog = useEngineChangelog()
   const selectTab = useWorkspace((state) => state.selectTab)
+  // A preset opened as a tab draws in place of the page's panes (Karan, 2026-11-29).
+  const shown = useWorkspace((state) => shownPage(state, page))
+  const hasOpened = useWorkspace((state) => openedOn(state, page).length > 0)
   const openOrRetarget = useWorkspace((state) => state.openOrRetarget)
   const logged = useActivityLog((state) => state.entries)
   const applyPreset = usePresets((state) => state.apply)
@@ -271,12 +276,18 @@ function AppBody(): ReactElement {
             selectTab(tab)
           }}
         />
+      ) : hasOpened ? (
+        <div className="preset-tabs-host">
+          <PresetTabs page={page} onSaved={setJustSaved} />
+          <PaneHost key={shown} page={shown} />
+        </div>
       ) : (
         <PaneHost page={page} />
       )}
       {namingPreset && (
         <PresetDialog
           page={page}
+          from={shown}
           onSaved={setJustSaved}
           onClose={() => {
             setNamingPreset(false)

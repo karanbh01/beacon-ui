@@ -12,6 +12,7 @@ import { Tab } from '../components/Tab/Tab'
 import { TabBar } from '../components/Tab/TabBar'
 import { carriesTab, paneDropTarget, TAB_MIME, type DropTarget } from '../components/Tab/dragTab'
 import { useCurrentPane } from '../state/currentPane'
+import { basePage } from '../state/presetTabs'
 import { activeTab, resolveSubject, tabsForPage, tabsForPane } from '../state/tabs.logic'
 import { useWorkspace } from '../state/tabs.store'
 import { chipFor } from './chips'
@@ -88,8 +89,9 @@ export function Pane({ page, index, paneCount, style }: PaneProps): ReactElement
   const active = activeTab(state, page, index, paneCount)
   const View = active === undefined ? undefined : viewFor(active.viewKind)
   // This page's tabs: pages are independent workspaces, so an anchor on
-  // another one is not one this page can use (BU-166).
-  const options = newTabOptions(viewsForPage(page), tabsForPage(state, page))
+  // another one is not one this page can use (BU-166). A preset opened as a
+  // tab offers its page's views, and anchors only from its own copy.
+  const options = newTabOptions(viewsForPage(basePage(page)), tabsForPage(state, page))
 
   /** Measured live: tabs move, the strip scrolls, and a drag is not a render. */
   const targetAt = (x: number, y: number): DropTarget => {
@@ -255,7 +257,7 @@ export function Pane({ page, index, paneCount, style }: PaneProps): ReactElement
           <div className="view-empty pane-empty">
             {/* A blank screen, pulled down and waiting (BU-279). */}
             <EmptyFigure kind="screen" />
-            <p className="pane-empty-title type-section-label">{pageLabel(page)}</p>
+            <p className="pane-empty-title type-section-label">{pageLabel(basePage(page))}</p>
             <p className="view-empty-message type-11">
               Nothing open here yet. Use <span className="pane-empty-key">+</span> in the tab strip
               to open a view.

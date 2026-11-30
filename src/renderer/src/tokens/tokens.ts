@@ -32,6 +32,7 @@ export type ColorToken =
   | 'series-3'
   | 'glass'
   | 'seek'
+  | 'canvas-sunken'
 
 /**
  * Resolved literals per mode. Chart libraries paint to canvas and cannot read
@@ -68,7 +69,8 @@ export const COLORS: Record<ThemeMode, Record<ColorToken, string>> = {
     'series-2': '#7d4fb8',
     'series-3': '#b5701a',
     'glass': '#e9d9c6a6',
-    'seek': '#c99a0e'
+    'seek': '#c99a0e',
+    'canvas-sunken': '#f5dfc4'
   },
   dark: {
     'canvas': '#232323',
@@ -99,7 +101,8 @@ export const COLORS: Record<ThemeMode, Record<ColorToken, string>> = {
     'series-2': '#b98fd9',
     'series-3': '#e8a33d',
     'glass': '#1e1e1ea6',
-    'seek': '#e8c547'
+    'seek': '#e8c547',
+    'canvas-sunken': '#1b1b1b'
   }
 }
 

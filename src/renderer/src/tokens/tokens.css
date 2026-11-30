@@ -30,6 +30,7 @@
   --series-3: #b5701a;
   --glass: #e9d9c6a6;
   --seek: #c99a0e;
+  --canvas-sunken: #f5dfc4;
 }
 
 :root[data-theme='light'] {
@@ -62,6 +63,7 @@
   --series-3: #b5701a;
   --glass: #e9d9c6a6;
   --seek: #c99a0e;
+  --canvas-sunken: #f5dfc4;
 }
 
 :root[data-theme='dark'] {
@@ -94,4 +96,5 @@
   --series-3: #e8a33d;
   --glass: #1e1e1ea6;
   --seek: #e8c547;
+  --canvas-sunken: #1b1b1b;
 }

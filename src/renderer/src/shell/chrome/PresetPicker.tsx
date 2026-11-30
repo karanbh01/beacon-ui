@@ -9,6 +9,8 @@ export interface PresetPickerProps {
   /** The page's saved presets. */
   presets: readonly Preset[]
   onApplyPreset: (id: string) => void
+  /** A preset opened as a tab of its own: Shift+Enter, or its row's button. */
+  onOpenAsTab?: (id: string) => void
   onClose: () => void
 }
 
@@ -25,6 +27,7 @@ export function PresetPicker({
   arrangeable,
   presets,
   onApplyPreset,
+  onOpenAsTab,
   onClose
 }: PresetPickerProps): ReactElement {
   const [highlight, setHighlight] = useState(0)
@@ -42,10 +45,22 @@ export function PresetPicker({
     onClose()
   }
 
+  const openAsTab = (id: string): void => {
+    onOpenAsTab?.(id)
+    onClose()
+  }
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       event.stopPropagation()
       onClose()
+      return
+    }
+    // Enter on a row is the row's own click; Shift+Enter opens it as a tab.
+    const highlighted = presets[highlight]
+    if (event.key === 'Enter' && event.shiftKey && highlighted !== undefined && onOpenAsTab) {
+      event.preventDefault()
+      openAsTab(highlighted.id)
       return
     }
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
@@ -82,29 +97,50 @@ export function PresetPicker({
             None for this page yet. View → Save layout as preset…
           </p>
         )}
+        {arrangeable && presets.length > 0 && onOpenAsTab !== undefined && (
+          <p className="layout-picker-hint type-11">Shift+Enter opens one as a tab.</p>
+        )}
         {arrangeable && presets.length > 0 && (
           <div role="listbox" aria-label="Presets">
             {presets.map((preset, index) => (
-              <button
+              <div
                 key={preset.id}
-                ref={(element) => {
-                  rows.current[index] = element
-                }}
-                type="button"
-                role="option"
-                aria-selected={index === highlight}
-                tabIndex={index === highlight ? 0 : -1}
-                className="popover-row layout-picker-row"
+                className="layout-picker-line"
                 onMouseEnter={() => {
                   setHighlight(index)
                 }}
-                onClick={() => {
-                  take(preset.id)
-                }}
               >
-                <span className="layout-picker-name">{preset.name}</span>
-                <span className="popover-row-meta">{preset.code}</span>
-              </button>
+                <button
+                  ref={(element) => {
+                    rows.current[index] = element
+                  }}
+                  type="button"
+                  role="option"
+                  aria-selected={index === highlight}
+                  tabIndex={index === highlight ? 0 : -1}
+                  className="popover-row layout-picker-row"
+                  onClick={() => {
+                    take(preset.id)
+                  }}
+                >
+                  <span className="layout-picker-name">{preset.name}</span>
+                  <span className="popover-row-meta">{preset.code}</span>
+                </button>
+                {onOpenAsTab !== undefined && (
+                  // Off the tab order: the keyboard has Shift+Enter.
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="preset-as-tab type-11"
+                    aria-label={`Open ${preset.name} as a tab`}
+                    onClick={() => {
+                      openAsTab(preset.id)
+                    }}
+                  >
+                    Open as tab
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         )}

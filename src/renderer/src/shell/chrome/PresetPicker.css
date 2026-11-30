@@ -38,3 +38,30 @@
   padding: 4px 12px;
   color: var(--text-muted);
 }
+
+/* The row and its Open as tab share one wash, as one row. */
+.layout-picker-line {
+  display: flex;
+  align-items: center;
+}
+
+.layout-picker-line:has([aria-selected='true']) {
+  background: var(--sidebar-active-bg);
+}
+
+.layout-picker-line .layout-picker-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.layout-picker-line .layout-picker-row,
+.layout-picker-line .layout-picker-row:hover,
+.layout-picker-line .layout-picker-row:focus-visible {
+  background: none;
+}
+
+.layout-picker-hint {
+  margin: 0;
+  padding: 0 12px 6px;
+  color: var(--text-muted);
+}

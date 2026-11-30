@@ -11,6 +11,7 @@ import {
 } from '../views/shared/storeQueries'
 import { currentPane, useCurrentPane } from '../state/currentPane'
 import { activeTab } from '../state/tabs.logic'
+import { shownPage } from '../state/presetTabs'
 import { useWorkspace } from '../state/tabs.store'
 import { useTheme } from '../state/theme'
 import { ChromeSearch } from './chrome/ChromeSearch'
@@ -128,19 +129,23 @@ export function MenuBar({
   const [menu, setMenu] = useState<string | undefined>(undefined)
   const bar = useRef<HTMLElement>(null)
   const theme = useTheme()
-  const layout = useChrome((state) => layoutFor(state.layoutByPage, page))
+  // What is on screen: the page's own arrangement, or a preset opened as a
+  // tab there, whose layout and windows are its own (Karan, 2026-11-29).
+  const shown = useWorkspace((state) => shownPage(state, page))
+  const layout = useChrome((state) => layoutFor(state.layoutByPage, shown))
   const setLayout = useChrome((state) => state.setLayout)
   const saved = usePresets((state) => state.presets)
   const applyPreset = usePresets((state) => state.apply)
+  const openAsTab = usePresets((state) => state.openAsTab)
   const resetPage = useWorkspace((state) => state.resetPage)
   // What Edit's tab items can act on (BU-282): the current window's tab, and
   // whether anything has been closed to bring back.
-  const chosenPane = useCurrentPane((state) => state.byPage[page])
-  const paneCount = pagePanes(page).length
+  const chosenPane = useCurrentPane((state) => state.byPage[shown])
+  const paneCount = pagePanes(shown).length
   const canClose = useWorkspace((state) => {
     if (paneCount === 0) return false
-    const pane = currentPane(chosenPane, state, page, paneCount)
-    return activeTab(state, page, pane, paneCount) !== undefined
+    const pane = currentPane(chosenPane, state, shown, paneCount)
+    return activeTab(state, shown, pane, paneCount) !== undefined
   })
   const canReopen = useWorkspace((state) => state.closed.length > 0)
 
@@ -219,8 +224,8 @@ export function MenuBar({
   // Both halves, or it is not a reset: a single pane still holding six tabs
   // is the arrangement you were trying to get out of.
   const resetWindow = (): void => {
-    setLayout(page, SINGLE_PANE.id)
-    resetPage(page)
+    setLayout(shown, SINGLE_PANE.id)
+    resetPage(shown)
   }
 
   /*
@@ -272,14 +277,14 @@ export function MenuBar({
     else if (action === 'modelling-assumptions') setSettingAssumptions(true)
     else if (action === 'preset-picker') setPickingPreset(true)
     else if (action === 'layout-reset') resetWindow()
-    else if (action === 'tab-new') newTabHere(page)
-    else if (action === 'tab-close') closeTabHere(page)
+    else if (action === 'tab-new') newTabHere(shown)
+    else if (action === 'tab-close') closeTabHere(shown)
     else if (action === 'tab-reopen') reopenLastTab()
     else if (action === 'seek-once') useSearchFocus.getState().ask('once')
     else if (action === 'seek-held') useSearchFocus.getState().ask('held')
     else if (action === 'keyboard-shortcuts') setShowingShortcuts(true)
     else if (action.startsWith('edit-')) runEdit(action.slice('edit-'.length))
-    else if (action.startsWith('layout-')) setLayout(page, action.slice('layout-'.length))
+    else if (action.startsWith('layout-')) setLayout(shown, action.slice('layout-'.length))
   }
 
   /** Back to the field or selection the menu was opened over, then the command. */
@@ -403,10 +408,11 @@ export function MenuBar({
             onClose={close}
             value={layout}
             onSelect={(id) => {
-              setLayout(page, id)
+              setLayout(shown, id)
             }}
             presets={presets}
             onApplyPreset={applyPreset}
+            onOpenAsTab={openAsTab}
           />
         </span>
 
@@ -432,6 +438,7 @@ export function MenuBar({
           arrangeable={arrangeable}
           presets={presets}
           onApplyPreset={applyPreset}
+          onOpenAsTab={openAsTab}
           onClose={() => {
             setPickingPreset(false)
           }}

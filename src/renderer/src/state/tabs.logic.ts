@@ -11,7 +11,7 @@ import type { Archetype, ClosedTab, Tab, WorkspaceState } from './tabs.types'
 export const MAX_REOPEN = 10
 
 export function emptyWorkspace(): WorkspaceState {
-  return { tabs: [], activeByPane: {}, closed: [], activatedAt: {} }
+  return { tabs: [], activeByPane: {}, opened: [], shownByPage: {}, closed: [], activatedAt: {} }
 }
 
 /**
@@ -319,6 +319,7 @@ export function closeTab(
   const closed: ClosedTab[] = [{ tab, index }, ...next.closed].slice(0, MAX_REOPEN)
 
   return {
+    ...next,
     tabs: remaining,
     activeByPane: { ...next.activeByPane, [key]: wasActive ? fallback : next.activeByPane[key] },
     closed,
@@ -334,6 +335,7 @@ export function reopenTab(state: WorkspaceState): WorkspaceState {
   tabs.splice(Math.min(entry.index, tabs.length), 0, entry.tab)
 
   return {
+    ...state,
     tabs,
     activeByPane: {
       ...state.activeByPane,
@@ -488,8 +490,11 @@ export function openOrRetarget(
     return selectTab(setSubject(state, existing.id, request.subject), existing.id)
   }
 
+  // The same view on the same subject can be open in a preset's tab as well
+  // as on its page, and two tabs may not share an id.
+  const id = `${request.viewKind}-${request.subject}`
   return openTab(state, {
-    id: `${request.viewKind}-${request.subject}`,
+    id: state.tabs.some((tab) => tab.id === id) ? newTabId(request.viewKind, state.tabs) : id,
     page: request.page,
     viewKind: request.viewKind,
     archetype: 'query',

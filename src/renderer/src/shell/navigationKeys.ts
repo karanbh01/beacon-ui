@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useCurrentPane } from '../state/currentPane'
 import { useFind } from '../state/find'
 import { useSearchFocus } from '../state/searchFocus'
+import { basePage, shownPage } from '../state/presetTabs'
 import { activeTab, tabsForPane } from '../state/tabs.logic'
 import { useWorkspace } from '../state/tabs.store'
 import { paneInDirection, type Direction } from './paneGrid'
@@ -60,7 +61,7 @@ export function useNavigationKeys(page: string, goTo: (page: string) => void): v
 
       // Ctrl+F4 closes a tab as Ctrl+W does, as in a browser.
       if (event.ctrlKey && !event.altKey && event.key === 'F4') {
-        closeTabHere(at)
+        closeTabHere(shownPage(useWorkspace.getState(), at))
         return
       }
       const action = actionOfKey(event)
@@ -69,7 +70,8 @@ export function useNavigationKeys(page: string, goTo: (page: string) => void): v
       if (leftToField(event)) return
       // The key is the action's, whether or not it had anything to act on.
       event.preventDefault()
-      run(at, go)
+      // On what is on screen: a preset opened as a tab has windows of its own.
+      run(shownPage(useWorkspace.getState(), at), go)
     }
 
     document.addEventListener('keydown', onKeyDown)
@@ -135,7 +137,7 @@ function nextSection(page: string, by: 1 | -1, goTo: (page: string) => void): bo
       .filter((entry) => pageShips(entry.id))
       .map((entry) => entry.id)
   ]
-  const at = sections.indexOf(page)
+  const at = sections.indexOf(basePage(page))
   const next = at === -1 ? (by === 1 ? 0 : sections.length - 1) : wrap(at + by, sections.length)
   const target = sections[next]
   if (target === undefined) return false

@@ -2,9 +2,10 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { layoutFor, useChrome } from './chrome'
 import { pageCode } from '../shell/pages'
+import { newOpenedId, scopeOf, showArrangement } from './presetTabs'
 import { newTabId, paneKey, replacePage } from './tabs.logic'
 import { useWorkspace } from './tabs.store'
-import type { Archetype, Tab, WorkspaceState } from './tabs.types'
+import type { Archetype, OpenedPreset, Tab, WorkspaceState } from './tabs.types'
 
 /**
  * A saved arrangement: the layout, the tabs, and what was active (BU-119).
@@ -87,13 +88,17 @@ export function newPresetId(existing: readonly Preset[]): string {
  *
  * Tab order is preserved as stored, because that IS the order the strips
  * draw: `tabsForPane` filters the same array.
+ *
+ * `from` is where the tabs are read, when that is a preset opened as a tab
+ * on the page rather than the page's own arrangement.
  */
 export function capture(
   input: { id: string; name: string; code: string; page: string; layout: string },
   tabs: readonly Tab[],
-  activeByPane: Record<string, string | undefined>
+  activeByPane: Record<string, string | undefined>,
+  from: string = input.page
 ): Preset {
-  const mine = tabs.filter((tab) => tab.page === input.page)
+  const mine = tabs.filter((tab) => tab.page === from)
   const index = new Map(mine.map((tab, at) => [tab.id, at]))
 
   return {
@@ -108,7 +113,7 @@ export function capture(
         ...(tab.subject === undefined ? {} : { subject: tab.subject }),
         ...(tab.pinnedDoc === undefined ? {} : { pinnedDoc: tab.pinnedDoc }),
         ...(source === undefined ? {} : { linkSource: source }),
-        ...(activeByPane[paneKey(input.page, tab.pane)] === tab.id ? { active: true } : {})
+        ...(activeByPane[paneKey(from, tab.pane)] === tab.id ? { active: true } : {})
       }
     })
   }
@@ -179,7 +184,65 @@ export function applied(state: WorkspaceState, preset: Preset, subject?: string)
       ? tabs
       : tabs.map((tab) => (tab.archetype === 'query' ? { ...tab, subject } : tab))
 
-  return replacePage(state, preset.page, loaded, actives)
+  // Applied to the page's own arrangement, so that is what comes on screen.
+  return showArrangement(replacePage(state, preset.page, loaded, actives), preset.page, undefined)
+}
+
+/**
+ * A preset opened as a tab (Karan, 2026-11-29): a copy of its tabs under the
+ * opened preset's own scope, on screen.
+ */
+export function openedAsTab(
+  state: WorkspaceState,
+  preset: Preset,
+  opened: OpenedPreset
+): WorkspaceState {
+  const scope = scopeOf(opened)
+  const { tabs, actives } = restore({ ...preset, page: scope }, state.tabs)
+  return showArrangement(
+    { ...replacePage(state, scope, tabs, actives), opened: [...state.opened, opened] },
+    opened.page,
+    opened.id
+  )
+}
+
+/**
+ * Whether a copy still matches its preset: the layout, and every tab in
+ * order. Which tab is active is left out, as looking at another tab is not a
+ * change anyone would want to save.
+ */
+export function sameArrangement(
+  preset: Preset,
+  layout: string,
+  tabs: readonly PresetTab[]
+): boolean {
+  if (layout !== preset.layout || tabs.length !== preset.tabs.length) return false
+  return tabs.every((tab, at) => {
+    const saved = preset.tabs[at]
+    if (saved === undefined) return false
+    return (
+      tab.pane === saved.pane &&
+      tab.viewKind === saved.viewKind &&
+      tab.archetype === saved.archetype &&
+      tab.title === saved.title &&
+      tab.subject === saved.subject &&
+      tab.pinnedDoc === saved.pinnedDoc &&
+      tab.linkSource === saved.linkSource
+    )
+  })
+}
+
+/** Whether an opened preset's copy has changed since it was opened or saved. */
+export function changedCopy(
+  preset: Preset,
+  opened: OpenedPreset,
+  workspace: WorkspaceState,
+  layoutByPage: Record<string, string | undefined>
+): boolean {
+  const scope = scopeOf(opened)
+  const layout = layoutFor(layoutByPage, scope)
+  const now = capture({ ...preset, layout }, workspace.tabs, workspace.activeByPane, scope)
+  return !sameArrangement(preset, layout, now.tabs)
 }
 
 /** Tabs a subject can be loaded into: enough to say so before applying. */
@@ -232,15 +295,20 @@ interface PresetsStore {
    * The result comes back so the caller can confirm the code — one assigned
    * and never shown is one nobody can search for.
    */
-  save: (name: string, page: string, code?: string) => Preset | undefined
+  save: (name: string, page: string, code?: string, from?: string) => Preset | undefined
   /** `subject` points every loadable tab at one instrument (BU-122). */
   /**
    * Take the page's current arrangement into a preset that already exists
    * (BU-136), keeping its name and its code — the code especially, since it
    * is what anybody who wrote it down will type.
    */
-  overwrite: (id: string) => Preset | undefined
+  overwrite: (id: string, from?: string) => Preset | undefined
   apply: (id: string, subject?: string) => void
+  /**
+   * Open a preset as a tab of its own (Karan, 2026-11-29), or show the one
+   * already open.
+   */
+  openAsTab: (id: string) => void
   forget: (id: string) => void
 }
 
@@ -257,12 +325,12 @@ export const usePresets = create<PresetsStore>()(
     (set, get) => ({
       presets: [],
 
-      save: (name, page, code) => {
+      save: (name, page, code, from) => {
         const trimmed = name.trim()
         if (trimmed === '') return undefined
 
         const workspace = useWorkspace.getState()
-        const layout = layoutFor(useChrome.getState().layoutByPage, page)
+        const layout = layoutFor(useChrome.getState().layoutByPage, from ?? page)
         const state = get()
 
         // Same name on the same page is the same preset, re-saved. Two
@@ -286,7 +354,8 @@ export const usePresets = create<PresetsStore>()(
             layout
           },
           workspace.tabs,
-          workspace.activeByPane
+          workspace.activeByPane,
+          from
         )
 
         set({
@@ -299,7 +368,7 @@ export const usePresets = create<PresetsStore>()(
         return saved
       },
 
-      overwrite: (id) => {
+      overwrite: (id, from) => {
         const existing = get().presets.find((entry) => entry.id === id)
         if (existing === undefined) return undefined
 
@@ -310,10 +379,11 @@ export const usePresets = create<PresetsStore>()(
             name: existing.name,
             code: existing.code,
             page: existing.page,
-            layout: layoutFor(useChrome.getState().layoutByPage, existing.page)
+            layout: layoutFor(useChrome.getState().layoutByPage, from ?? existing.page)
           },
           workspace.tabs,
-          workspace.activeByPane
+          workspace.activeByPane,
+          from
         )
 
         set((state) => ({
@@ -334,6 +404,35 @@ export const usePresets = create<PresetsStore>()(
         // between two PERSISTED stores is one that shows up as state
         // quietly not being there.
         useWorkspace.setState((state) => applied(state, preset, subject))
+      },
+
+      openAsTab: (id) => {
+        const preset = get().presets.find((entry) => entry.id === id)
+        if (preset === undefined) return
+
+        const workspace = useWorkspace.getState()
+        const already = workspace.opened.find(
+          (opened) => opened.page === preset.page && opened.presetId === id
+        )
+        if (already !== undefined) {
+          workspace.showArrangement(preset.page, already.id)
+          return
+        }
+
+        const opened: OpenedPreset = {
+          id: newOpenedId(workspace.opened),
+          page: preset.page,
+          presetId: id,
+          title: preset.name
+        }
+        // Opened ids come round again once closed, so the dividers start even
+        // rather than where an earlier copy left them.
+        const chrome = useChrome.getState()
+        const scope = scopeOf(opened)
+        chrome.setLayout(scope, preset.layout)
+        chrome.resetSplit(scope, preset.layout, 'x')
+        chrome.resetSplit(scope, preset.layout, 'y')
+        useWorkspace.setState((state) => openedAsTab(state, preset, opened))
       },
 
       forget: (id) => {

@@ -48,6 +48,24 @@ export interface Tab {
   dirty: boolean
 }
 
+/**
+ * A preset opened as a tab of its own (Karan, 2026-11-29): a copy of its
+ * arrangement, drawn in place of the page's panes while it is the one shown,
+ * and the preset's again only once saved.
+ *
+ * Its tabs are ordinary tabs whose `page` is this one's scope (`scopeOf`), so
+ * everything already keyed by page serves it unchanged: the active map, the
+ * layout and splits, the current window.
+ */
+export interface OpenedPreset {
+  id: string
+  /** The sidebar page whose bar it sits on. */
+  page: string
+  presetId: string
+  /** The preset's name when opened, for one forgotten since. */
+  title: string
+}
+
 /** A closed tab kept for reopen, with the index it occupied. */
 export interface ClosedTab {
   tab: Tab
@@ -66,6 +84,13 @@ export interface WorkspaceState {
    * two stored panes each keep their own answer.
    */
   activeByPane: Record<string, string | undefined>
+  /** Presets opened as tabs, in the order their bar draws them. */
+  opened: OpenedPreset[]
+  /**
+   * Per sidebar page, the opened preset on screen. None is the page's own
+   * arrangement, which is all a page without opened presets has.
+   */
+  shownByPage: Record<string, string | undefined>
   /** Most-recently-closed first. */
   closed: ClosedTab[]
   /**
