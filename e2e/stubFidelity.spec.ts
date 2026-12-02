@@ -17,7 +17,7 @@ import { CATALOGUE_STATISTICS } from './stubAnalyticsCatalogue'
  * checked against the thing it mirrors rather than against itself:
  *
  *     BEACON_LIVE_URL=http://127.0.0.1:8765  *     BEACON_API_TOKEN=...  *     BEACON_LIVE_INDEX=MYIDX BEACON_LIVE_IDENTIFIER=AAPL
- *     BEACON_LIVE_STRATEGY=mystrat BEACON_LIVE_UNRUN=neverrun  *     pnpm run e2e:fidelity
+ *     BEACON_LIVE_STRATEGY=mystrat BEACON_LIVE_UNRUN=neverrun BEACON_LIVE_SAMPLED=apart  *     pnpm run e2e:fidelity
  *
  * Karan chose that over validating the stub against the published schemas,
  * because all four of our stub-fidelity failures were schema-VALID payloads
@@ -517,7 +517,7 @@ test("a name's betas are shrunk toward its sector's, beside its own", async ({ e
     .body as unknown as {
     parts: Record<string, { columns: Column[]; data: (number | null)[][] }>
   }
-  for (const part of ['factor_betas', 'theme_betas']) {
+  for (const part of ['factor_betas', 'theme_betas', 'macro_betas']) {
     const given = profile.parts[part]
     if (given === undefined) continue
     const names = given.columns.map((column) => column.name)
@@ -598,7 +598,12 @@ test('measured contributions split the tracking risk by name as the stub does', 
  * Beta attribution (py-beacon BN-495, 2a3d011): the fund's betas by name and
  * group, measured and forecast, and against the tracked comparator.
  */
-const BETA_ATTRIBUTIONS = ['beta_attribution', 'factor_beta_attribution', 'theme_beta_attribution']
+const BETA_ATTRIBUTIONS = [
+  'beta_attribution',
+  'factor_beta_attribution',
+  'theme_beta_attribution',
+  'macro_beta_attribution'
+]
 
 test('each beta attribution splits the betas by name and adds up', async ({ engine }) => {
   const analytics = await analyticsOf(engine)
@@ -615,7 +620,7 @@ test('each beta attribution splits the betas by name and adds up', async ({ engi
     const betas = [...new Set(columns.slice(1).map((column) => column.split('/')[2] ?? ''))]
     if (id === 'beta_attribution') expect(betas).toEqual(['beta'])
     else expect(betas[0], id).toBe('market')
-    if (id === 'theme_beta_attribution') {
+    if (id === 'theme_beta_attribution' || id === 'macro_beta_attribution') {
       for (const code of betas.slice(1)) {
         expect(typeof given.summary?.[`labels/${code}`], `labels/${code}`).toBe('string')
       }
@@ -630,8 +635,199 @@ test('each beta attribution splits the betas by name and adds up', async ({ engi
       const sum = counted.reduce((total, row) => total + Number(row[at] ?? 0), 0)
       expect(sum, `${id} ${column}`).toBeCloseTo(Number(given.summary?.[`total/${column}`]), 6)
     }
-    for (const key of ['start', 'end', 'days', 'r_squared']) {
+    // The macro model is fitted on weeks (baf6e3e).
+    const span = id === 'macro_beta_attribution' ? 'weeks' : 'days'
+    for (const key of ['start', 'end', span, 'r_squared']) {
       expect(given.summary, `${id} ${key}`).toHaveProperty([key])
     }
   }
+})
+
+/*
+ * The thematic (py-beacon BN-500, b17da22) and macro (BN-501, 3cd02d5)
+ * models' risk forecasts: five statistics each in a category of their own,
+ * laid out alike with their prefixes changed, the expected risk split into
+ * the market, the model's factors and specific.
+ */
+const FORECAST_MODELS = [
+  {
+    name: 'thematic',
+    ids: [
+      'thematic_risk',
+      'thematic_risk_contributions',
+      'theme_correlation',
+      'thematic_forecast_check',
+      'thematic_bias_test'
+    ],
+    lead: ['volatility', 'market', 'themes', 'specific', 'theme_share'],
+    prefix: 'theme/'
+  },
+  {
+    name: 'macro',
+    ids: [
+      'macro_risk',
+      'macro_risk_contributions',
+      'macro_correlation',
+      'macro_forecast_check',
+      'macro_bias_test'
+    ],
+    lead: ['volatility', 'market', 'macro', 'specific', 'macro_share'],
+    prefix: 'factor/'
+  }
+]
+
+for (const model of FORECAST_MODELS) {
+  test(`the ${model.name} risk statistics are catalogued and split the risk as the stub does`, async ({
+    engine
+  }) => {
+    const options = (await get(engine, '/analysis/options')).body as unknown as {
+      statistics: {
+        id: string
+        kind: string
+        unit: string | null
+        category: string
+        columns?: Column[]
+      }[]
+    }
+    for (const id of model.ids) {
+      const live = options.statistics.find((statistic) => statistic.id === id)
+      const stub = CATALOGUE_STATISTICS.find((statistic) => statistic.id === id)
+      expect(live, id).toBeDefined()
+      expect([live?.kind, live?.unit, live?.category], id).toEqual([
+        stub?.kind,
+        stub?.unit,
+        stub?.category
+      ])
+      expect(
+        (live?.columns ?? []).map((column) => column.name),
+        id
+      ).toEqual(columnsOf(id))
+    }
+
+    const analytics = await analyticsOf(engine)
+    for (const id of model.ids) {
+      const given = analytics.statistics[id]
+      const missing = analytics.unavailable[id]
+      expect(given ?? missing, `${id} neither given nor said to be unavailable`).toBeDefined()
+    }
+    const risk = analytics.statistics[model.ids[0] ?? '']
+    if (risk === undefined) return
+    const { columns, data } = risk.point
+    expect(columns.slice(0, 5)).toEqual(model.lead)
+    expect(columns.at(-1)).toBe('covered_weight')
+    for (const column of columns.filter((name) => name.startsWith(model.prefix))) {
+      const code = column.slice(model.prefix.length)
+      expect(typeof risk.summary?.[`labels/${code}`], `labels/${code}`).toBe('string')
+    }
+    // The market, the model's factors and specific add up to the volatility.
+    for (const row of data) {
+      const [volatility, market, factors, specific] = row.slice(0, 4).map(Number)
+      expect((market ?? 0) + (factors ?? 0) + (specific ?? 0)).toBeCloseTo(volatility ?? 0, 6)
+    }
+  })
+}
+
+/*
+ * The macro model (py-beacon BN-499, baf6e3e): the fund's betas to the
+ * market and the macro factors on weekly returns, laid out as theme_betas.
+ * A run whose data has none of the series says so with no_macro.
+ */
+test("the fund's macro betas are catalogued and laid out as its theme betas", async ({
+  engine
+}) => {
+  const options = (await get(engine, '/analysis/options')).body as unknown as {
+    statistics: { id: string; kind: string; unit: string | null; category: string }[]
+    unavailable: { code: string }[]
+  }
+  for (const id of ['macro_betas', 'macro_beta_attribution']) {
+    const live = options.statistics.find((statistic) => statistic.id === id)
+    const stub = CATALOGUE_STATISTICS.find((statistic) => statistic.id === id)
+    expect([live?.kind, live?.unit, live?.category], id).toEqual([
+      stub?.kind,
+      stub?.unit,
+      stub?.category
+    ])
+  }
+  expect(options.unavailable.map((reason) => reason.code)).toContain('no_macro')
+
+  const analytics = await analyticsOf(engine)
+  const given = analytics.statistics.macro_betas
+  if (given === undefined) {
+    expect(['no_macro', 'no_data_store', 'run_predates', 'too_short']).toContain(
+      analytics.unavailable.macro_betas?.code
+    )
+    return
+  }
+  expect(given.point.columns).toEqual(['coefficient', 'std_error', 't_stat'])
+  expect(given.point.index.slice(0, 2)).toEqual(['alpha', 'market'])
+  for (const code of given.point.index.slice(2)) {
+    expect(typeof given.summary?.[`labels/${String(code)}`], `labels/${String(code)}`).toBe(
+      'string'
+    )
+  }
+  expect(typeof given.summary?.observations).toBe('number')
+})
+
+/*
+ * The portfolios' macro exposures (py-beacon BN-502, 0fbc3a2): each book's
+ * weights times its names' shrunk macro betas, laid out as theme_exposures
+ * with the market beside the factors.
+ */
+test('the macro exposures are catalogued and laid out as the stub has them', async ({ engine }) => {
+  const options = (await get(engine, '/analysis/options')).body as unknown as {
+    statistics: { id: string; kind: string; unit: string | null; category: string }[]
+  }
+  const live = options.statistics.find((statistic) => statistic.id === 'macro_exposures')
+  const stub = CATALOGUE_STATISTICS.find((statistic) => statistic.id === 'macro_exposures')
+  expect([live?.kind, live?.unit, live?.category]).toEqual([stub?.kind, stub?.unit, stub?.category])
+  const after = options.statistics.findIndex((statistic) => statistic.id === 'theme_exposures')
+  expect(options.statistics[after + 1]?.id).toBe('macro_exposures')
+
+  const analytics = await analyticsOf(engine)
+  const given = analytics.statistics.macro_exposures
+  if (given === undefined) {
+    expect(['no_macro', 'no_data_store', 'too_short']).toContain(
+      analytics.unavailable.macro_exposures?.code
+    )
+    return
+  }
+  const codes = new Set<string>()
+  for (const column of given.point.columns) {
+    expect(column).toMatch(/^(fund|index|benchmark|active)\//)
+    codes.add(column.slice(column.indexOf('/') + 1))
+  }
+  expect(codes).toContain('market')
+  for (const code of codes) {
+    expect(typeof given.summary?.[`labels/${code}`], `labels/${code}`).toBe('string')
+  }
+  // The same rebalances as the macro risk forecast's.
+  const risk = analytics.statistics.macro_risk
+  if (risk !== undefined) expect(given.point.index).toEqual(risk.point.index)
+})
+
+/*
+ * A strategy that differs from its index (py-beacon's TECH10-SAMPLED, a
+ * sampled replication): its tracking error is real, so the measured split
+ * adds up to 1 and the beta attribution has a forecast. Live only, as the
+ * stub's strategies all track their index.
+ */
+const SAMPLED = process.env.BEACON_LIVE_SAMPLED
+
+test('a sampled strategy splits its tracking risk by name and forecasts its beta', async ({
+  engine
+}) => {
+  test.skip(SAMPLED === undefined, 'BEACON_LIVE_SAMPLED names a strategy apart from its index')
+  const answer = (await get(engine, `/strategies/${SAMPLED ?? ''}/analytics`)).body as unknown as {
+    analytics: Awaited<ReturnType<typeof analyticsOf>> | null
+  }
+  const statistics = answer.analytics?.statistics ?? {}
+  const measured = statistics.measured_contributions
+  expect(measured, 'measured_contributions').toBeDefined()
+  if (measured !== undefined) expect(total(measured.point, 'tracking_share')).toBeCloseTo(1, 4)
+  const beta = statistics.beta_attribution
+  expect(beta, 'beta_attribution').toBeDefined()
+  expect(typeof beta?.summary?.date, 'the forecast is dated').toBe('string')
+  const forecast = beta?.point.columns.indexOf('fund/forecast/beta') ?? -1
+  const names = (beta?.point.data ?? []).filter((row) => row[0] === 'name')
+  expect(names.some((row) => typeof row[forecast] === 'number')).toBe(true)
 })

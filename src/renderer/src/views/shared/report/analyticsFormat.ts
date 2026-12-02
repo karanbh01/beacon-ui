@@ -47,7 +47,8 @@ export function toneOf(
  * volatility or a weight is never "good" for being positive. The catalogue
  * does not say yet; asked of py-beacon as a `signed` flag.
  */
-const SIGNED_CATEGORIES = new Set(['Returns', 'Crises and regimes', 'Attribution'])
+// The catalogue names a category by its id, not its label (py-beacon's live catalogue, 2026-12-02).
+const SIGNED_CATEGORIES = new Set(['returns', 'crises_and_regimes', 'attribution'])
 const SIGNED_IDS = new Set([
   'tracking_difference',
   'relative_return',

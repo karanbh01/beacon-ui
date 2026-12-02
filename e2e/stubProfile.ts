@@ -45,6 +45,17 @@ const THEMES: Record<string, string> = {
   biotechnology: 'Biotechnology'
 }
 
+/** py-beacon's default macro factors (baf6e3e). */
+const MACRO: Record<string, string> = {
+  rates: 'Rates',
+  curve: 'Curve',
+  inflation: 'Inflation',
+  credit: 'Credit',
+  oil: 'Oil',
+  dollar: 'Dollar',
+  gold: 'Gold'
+}
+
 export const EVENT_LABELS: Record<string, string> = {
   added_to_fund: 'Added to the fund',
   removed_from_fund: 'Sold out of the fund',
@@ -249,10 +260,15 @@ function themeExposures(name: Name): Part {
   }
 }
 
-function themeBetas(name: Name): Part {
+/**
+ * A name's betas to the market and the themes, or with `macro` to the market
+ * and the macro factors, which py-beacon lays out alike (baf6e3e).
+ */
+function themeBetas(name: Name, codes: Record<string, string> = THEMES): Part {
   const rows = modelled(name)
-  const next = random(seedOf(`${name.identifier}/theme-betas`))
-  const fitted = Object.entries({ market: 'Market', ...THEMES })
+  const macro = codes === MACRO
+  const next = random(seedOf(`${name.identifier}/${macro ? 'macro' : 'theme'}-betas`))
+  const fitted = Object.entries({ market: 'Market', ...codes })
   return {
     columns: [
       ...fitColumns(fitted),
@@ -794,7 +810,8 @@ export function profileOf(
     factor_exposures: factorExposures(name),
     factor_betas: factorBetas(name),
     theme_exposures: themeExposures(name),
-    theme_betas: themeBetas(name)
+    theme_betas: themeBetas(name),
+    macro_betas: themeBetas(name, MACRO)
   }
   const styled = style(name)
   const themed = theme(name, styled)

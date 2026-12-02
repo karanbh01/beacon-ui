@@ -130,6 +130,7 @@ futures_basis|Futures basis|Futures|series|bps|portfolio|-
 futures_basis_risk|Futures basis risk|Futures|figures|fraction|portfolio|-
 factor_exposures|Factor exposures|Factors|table|ratio|risk|-
 theme_exposures|Theme exposures|Factors|table|fraction|risk|-
+macro_exposures|Macro exposures|Factors|table|ratio|risk|-
 factor_returns|Factor returns|Factors|table|-|risk|-
 factor_betas|Factor betas|Factors|figures|ratio|risk|M
 theme_betas|Theme betas|Factors|table|ratio|risk|M
@@ -146,6 +147,17 @@ risk_contributions|Risk contributions|Risk contributions|table|-|risk|-
 measured_contributions|Measured contributions|Risk contributions|table|-|risk|H
 diversification_ratio|Diversification ratio|Risk contributions|figures|ratio|risk|-
 average_correlation|Average correlation|Risk contributions|figures|ratio|risk|-
+thematic_risk|Thematic expected risk|Thematic risk|table|fraction|risk|-
+thematic_risk_contributions|Thematic risk contributions|Thematic risk|table|-|risk|-
+theme_correlation|Theme correlation and bets|Thematic risk|table|ratio|risk|-
+thematic_forecast_check|Thematic forecast against what followed|Thematic risk|table|-|risk|-
+thematic_bias_test|Thematic bias statistic|Thematic risk|figures|ratio|risk|-
+macro_betas|Macro betas|Factors|table|ratio|risk|-
+macro_risk|Macro expected risk|Macro risk|table|fraction|risk|-
+macro_risk_contributions|Macro risk contributions|Macro risk|table|-|risk|-
+macro_correlation|Macro correlation and bets|Macro risk|table|ratio|risk|-
+macro_forecast_check|Macro forecast against what followed|Macro risk|table|-|risk|-
+macro_bias_test|Macro bias statistic|Macro risk|figures|ratio|risk|-
 herfindahl|Herfindahl and effective number|Concentration|table|-|portfolio|-
 top_weights|Top weights and coverage|Concentration|table|-|portfolio|-
 concentration_curve|Concentration curve|Concentration|table|-|portfolio|-
@@ -161,6 +173,7 @@ brinson_fachler|Brinson-Fachler effects|Attribution|table|-|attribution|-
 beta_attribution|Beta attribution|Attribution|table|ratio|attribution|-
 factor_beta_attribution|Factor beta attribution|Attribution|table|ratio|attribution|-
 theme_beta_attribution|Theme beta attribution|Attribution|table|ratio|attribution|-
+macro_beta_attribution|Macro beta attribution|Attribution|table|ratio|attribution|-
 currency_attribution|Currency attribution|Attribution|table|-|attribution|-
 factor_attribution|Factor attribution|Attribution|table|-|attribution|-
 implementation_breakdown|Implementation breakdown|Attribution|table|-|attribution|-
@@ -182,6 +195,16 @@ export const EXPOSED_THEMES: Record<string, string> = {
   clean_energy: 'Clean energy',
   space: 'Space',
   biotechnology: 'Biotechnology'
+}
+/** py-beacon's default macro factors (baf6e3e), labelled by their names title-cased. */
+export const EXPOSED_MACRO: Record<string, string> = {
+  rates: 'Rates',
+  curve: 'Curve',
+  inflation: 'Inflation',
+  credit: 'Credit',
+  oil: 'Oil',
+  dollar: 'Dollar',
+  gold: 'Gold'
 }
 export const LOADING_BOOKS = ['fund', 'index', 'benchmark', 'active']
 /** The theme box's columns, core to thematic. */
@@ -577,6 +600,38 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
     col('weight', 'Weight', 'fraction'),
     col('contribution', 'Contribution', 'fraction')
   ],
+  // The thematic model's, as the factor model's are in py-beacon (b17da22); names are the index.
+  thematic_risk_contributions: [
+    col('weight', 'Weight', 'fraction'),
+    col('marginal', 'Marginal contribution', 'fraction'),
+    col('contribution', 'Contribution', 'fraction'),
+    col('share', 'Share of risk', 'fraction')
+  ],
+  thematic_forecast_check: [
+    col('days', 'Days', 'days'),
+    col('expected_volatility', 'Expected volatility', 'fraction'),
+    col('realised_volatility', 'Realised volatility', 'fraction'),
+    col('volatility_ratio', 'Realised over expected', 'ratio'),
+    col('expected_tracking_error', 'Expected tracking error', 'fraction'),
+    col('realised_tracking_error', 'Realised tracking error', 'fraction'),
+    col('tracking_error_ratio', 'Realised over expected', 'ratio')
+  ],
+  // The macro model's alike (3cd02d5).
+  macro_risk_contributions: [
+    col('weight', 'Weight', 'fraction'),
+    col('marginal', 'Marginal contribution', 'fraction'),
+    col('contribution', 'Contribution', 'fraction'),
+    col('share', 'Share of risk', 'fraction')
+  ],
+  macro_forecast_check: [
+    col('days', 'Days', 'days'),
+    col('expected_volatility', 'Expected volatility', 'fraction'),
+    col('realised_volatility', 'Realised volatility', 'fraction'),
+    col('volatility_ratio', 'Realised over expected', 'ratio'),
+    col('expected_tracking_error', 'Expected tracking error', 'fraction'),
+    col('realised_tracking_error', 'Realised tracking error', 'fraction'),
+    col('tracking_error_ratio', 'Realised over expected', 'ratio')
+  ],
   // Names are the index, not a column; the tracking pair needs a tracked comparator (eddda70).
   measured_contributions: [
     col('share', 'Share of risk', 'fraction'),
@@ -640,6 +695,14 @@ const DECIMALS: Record<string, number> = {
   days: 0
 }
 const ROLL = { L: 'light', M: 'moderate', H: 'heavy' } as const
+/** A category's id, as py-beacon names it in the catalogue; its label heads a report section. */
+const categoryId = (label: string): string => label.toLowerCase().replace(/ /g, '_')
+const CATEGORY_LABELS = new Map(
+  STATISTICS.trim()
+    .split('\n')
+    .map((line) => line.split('|')[2] ?? '')
+    .map((label) => [categoryId(label), label])
+)
 
 export const CATALOGUE_STATISTICS: StubStatistic[] = STATISTICS.trim()
   .split('\n')
@@ -664,7 +727,8 @@ export const CATALOGUE_STATISTICS: StubStatistic[] = STATISTICS.trim()
     return {
       id,
       label,
-      category,
+      // py-beacon sends a category's id, as `thematic_risk`; the table above keeps its label.
+      category: categoryId(category),
       kind: kind as Kind,
       unit: unit === '-' ? null : unit,
       part: part as StubStatistic['part'],
@@ -676,6 +740,9 @@ export const CATALOGUE_STATISTICS: StubStatistic[] = STATISTICS.trim()
         ? { figure_names: ['method', 'level', 'horizon'] }
         : {}),
       ...(id === 'factor_betas' ? { figure_names: ['factor'] } : {}),
+      ...(id === 'thematic_bias_test' || id === 'macro_bias_test'
+        ? { figure_names: ['field'] }
+        : {}),
       ...(category === 'Relative' ? { relative: true } : {})
     }
   })
@@ -802,7 +869,7 @@ const REPORTS: {
     id: 'risk',
     label: 'Risk',
     core: 'Vol, MDD, Factor exposures, Theme exposures, Factor returns, Factor betas, Theme betas, VaR, ES, Stress windows, Expected vol and TE, Risk contributions, Diversification ratio, Avg correlation, Top weights, Gini and entropy, Conc. by risk, Days to sell, Concentration curve',
-    adds: 'Drawdown episodes, Downside dev, Semi-var, Skew, Kurtosis, Tail ratio, Serial corr, Histogram, Bootstrap, Rolling outcomes, Crisis returns, Crisis summary, Regime figures, Measured contributions, Herfindahl, Absorption, Conc. by outcome, Drift',
+    adds: 'Drawdown episodes, Downside dev, Semi-var, Skew, Kurtosis, Tail ratio, Serial corr, Histogram, Bootstrap, Rolling outcomes, Crisis returns, Crisis summary, Regime figures, Measured contributions, Herfindahl, Absorption, Conc. by outcome, Drift, Thematic expected risk, Thematic risk contributions, Theme correlation and bets, Thematic forecast against what followed, Thematic bias statistic, Macro betas, Macro exposures, Macro expected risk, Macro risk contributions, Macro correlation and bets, Macro forecast against what followed, Macro bias statistic',
     optional: '',
     rollCore: 'Vol, MDD',
     rollExtended: 'Vol, MDD, Factor betas, Theme betas, VaR'
@@ -838,7 +905,7 @@ const REPORTS: {
     id: 'attribution',
     label: 'Attribution',
     core: 'Contribution by name and group, Active attribution, Brinson-Fachler, Implementation breakdown',
-    adds: 'Costs by kind, Factor exposures, Theme exposures, Beta attribution, Factor beta attribution, Theme beta attribution, Currency attribution, Factor attribution',
+    adds: 'Costs by kind, Factor exposures, Theme exposures, Beta attribution, Factor beta attribution, Theme beta attribution, Macro beta attribution, Currency attribution, Factor attribution',
     optional: '',
     rollCore: '',
     rollExtended: ''
@@ -871,7 +938,7 @@ function sections(entries: Entry[]): { label: string; order: number; statistics:
     by.set(category, [...(by.get(category) ?? []), entry])
   }
   return CATEGORY_ORDER.filter((category) => by.has(category)).map((category, at) => ({
-    label: category,
+    label: CATEGORY_LABELS.get(category) ?? category,
     order: at + 1,
     statistics: by.get(category) ?? []
   }))
@@ -960,5 +1027,11 @@ export const CATALOGUE_UNAVAILABLE = [
     code: 'no_themes',
     label: 'No themes',
     help: "The run's data had no scores for the themes asked for."
+  },
+  // py-beacon baf6e3e (BN-499).
+  {
+    code: 'no_macro',
+    label: 'No macro series',
+    help: 'The data has none of the macro series.'
   }
 ]

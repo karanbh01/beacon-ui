@@ -1,4 +1,5 @@
 import type { Line, Lines } from './stubAnalytics'
+import { EXPOSED_MACRO } from './stubAnalyticsCatalogue'
 
 /**
  * Risk & correlation's tables as the stub answers them.
@@ -182,7 +183,13 @@ const INSTRUMENT_COLUMNS: [string, string, string | null][] = [
   ['annualised_return', 'Annualised return', 'fraction'],
   ['volatility', 'Volatility', 'fraction'],
   ['weight/fund', 'Weight (fund)', 'fraction'],
-  ['weight/index', 'Weight (index)', 'fraction']
+  ['weight/index', 'Weight (index)', 'fraction'],
+  // Each name's shrunk macro betas at the last rebalance (py-beacon baf6e3e).
+  ...Object.entries(EXPOSED_MACRO).map(([code, label]): [string, string, string | null] => [
+    `macro_beta/${code}`,
+    `${label} beta`,
+    'ratio'
+  ])
 ]
 
 /**
@@ -208,6 +215,10 @@ export function instrumentTable(lines: Lines, run: string, wanted: readonly stri
       volatility: volatility ?? null,
       'weight/fund': fund ?? 0,
       'weight/index': index ?? 0
+    }
+    if (name.startsWith('macro_beta/')) {
+      const draw = random(seedOf(`${run}/${String(row[0])}/${name}`))
+      return Number((draw() * 0.8 - 0.4).toFixed(3))
     }
     return values[name] ?? null
   }

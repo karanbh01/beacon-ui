@@ -4,6 +4,7 @@ import {
   CATALOGUE_STATISTICS,
   CATALOGUE_UNAVAILABLE,
   EXPOSED_FACTORS,
+  EXPOSED_MACRO,
   EXPOSED_THEMES,
   LOADING_BOOKS,
   type StubStatistic
@@ -262,6 +263,11 @@ function figuresOf(statistic: StubStatistic, run: string, lines: Lines): Record<
   if (risk !== undefined) return risk
   if (statistic.figure_names !== undefined) {
     const out: Record<string, number> = {}
+    if (statistic.id === 'thematic_bias_test' || statistic.id === 'macro_bias_test') {
+      out.volatility = between(`${run}/${statistic.id}/volatility`, 0.85, 1.2)
+      out.tracking_error = between(`${run}/${statistic.id}/tracking_error`, 0.85, 1.25)
+      return out
+    }
     if (statistic.id === 'factor_betas') {
       for (const factor of ['SIZE', 'VALUE', 'MOMENTUM'])
         out[factor] = between(`${run}/${factor}`, -0.4, 1.1)
@@ -282,7 +288,7 @@ function figuresOf(statistic: StubStatistic, run: string, lines: Lines): Record<
     if (line === undefined) continue
     out[book] = own(line)[statistic.id] ?? guess(statistic, `${run}/${statistic.id}/${book}`)
   }
-  if (statistic.category === 'Returns' && out.fund !== undefined && out.index !== undefined) {
+  if (statistic.category === 'returns' && out.fund !== undefined && out.index !== undefined) {
     out.active = out.fund - out.index
   }
   if (statistic.part === 'portfolio' && statistic.unit !== 'fraction')
@@ -370,7 +376,7 @@ function rowsOf(id: string, years: string[]): string[] {
   return rows[id] ?? NAMES
 }
 
-const SIGNED_CATEGORIES = ['Returns', 'Crises and regimes', 'Attribution']
+const SIGNED_CATEGORIES = ['returns', 'crises_and_regimes', 'attribution']
 
 /** Each calendar year's return of a line, and the year-to-date and trailing ones. */
 function growth(line: Line, from: number, to: number): number {
@@ -968,10 +974,12 @@ const nan = (row: number[]): (number | null)[] =>
   row.map((value) => (Number.isNaN(value) ? null : value))
 
 /**
- * Each book's exposure to each factor or theme at the run's quarter ends, as
- * py-beacon's factor_exposures frames them: a row a rebalance, a column
- * `<book>/<factor>`, the active one the fund's less the index's. The market's
- * about one for every book; a style or theme drifts a little a quarter.
+ * Each book's exposure to each factor, theme or macro factor at the run's
+ * quarter ends, as py-beacon's factor_exposures frames them: a row a
+ * rebalance, a column `<book>/<factor>`, the active one the fund's less the
+ * index's. The market's about one for every book; a style or theme drifts a
+ * little a quarter. The macro model's (0fbc3a2) have the market beside its
+ * factors, a benchmark column blank without one.
  */
 function loadingsTable(
   statistic: StubStatistic,
@@ -979,16 +987,20 @@ function loadingsTable(
   lines: Lines,
   years: string[]
 ): unknown {
-  const names = statistic.id === 'factor_exposures' ? EXPOSED_FACTORS : EXPOSED_THEMES
-  const last = lines.strategy.index.at(-1) ?? ''
-  const dates = years
-    .flatMap((year) => ['03-31', '06-30', '09-30', '12-31'].map((day) => `${year}-${day}`))
-    .filter((date) => date >= (lines.strategy.index[0] ?? '') && date <= last)
+  const names =
+    statistic.id === 'factor_exposures'
+      ? EXPOSED_FACTORS
+      : statistic.id === 'macro_exposures'
+        ? { market: 'Market', ...EXPOSED_MACRO }
+        : EXPOSED_THEMES
+  const dates = quarterEnds(lines, years)
   // The index and a benchmark near the fund, as a tracker's are.
   const level = (book: string, code: string, at: number): number => {
     const key = `${run}/${statistic.id}/${code}`
     if (statistic.id === 'theme_exposures') return themeScore(key, book, at)
-    const base = code === 'market' ? between(key, 0.95, 1.05) : between(key, -0.5, 0.8)
+    // A macro beta is a name's sensitivity to a weekly change, so small beside the market's.
+    const spread = statistic.id === 'macro_exposures' ? 0.2 : 1
+    const base = code === 'market' ? between(key, 0.95, 1.05) : spread * between(key, -0.5, 0.8)
     const apart = book === 'fund' ? 0 : between(`${key}/${book}`, -0.25, 0.25)
     return base + apart + 0.08 * Math.sin(at * 0.8 + noise(`${key}/${book}`) * 6)
   }
@@ -1026,10 +1038,11 @@ function themeScore(key: string, book: string, at: number): number {
  * the market and each theme by code, a column each for the coefficient, its
  * standard error and its t-statistic.
  */
-function themeBetasTable(run: string): unknown {
-  const rows = ['alpha', 'market', ...Object.keys(EXPOSED_THEMES)]
+function themeBetasTable(run: string, id = 'theme_betas'): unknown {
+  const codes = id === 'macro_betas' ? EXPOSED_MACRO : EXPOSED_THEMES
+  const rows = ['alpha', 'market', ...Object.keys(codes)]
   const data = rows.map((row) => {
-    const key = `${run}/theme_betas/${row}`
+    const key = `${run}/${id}/${row}`
     const coefficient =
       row === 'alpha'
         ? between(key, -0.0002, 0.0003)
@@ -1076,12 +1089,22 @@ function measuredContributions(run: string): unknown {
   }
 }
 
-const BETA_ATTRIBUTIONS = ['beta_attribution', 'factor_beta_attribution', 'theme_beta_attribution']
+const BETA_ATTRIBUTIONS = [
+  'beta_attribution',
+  'factor_beta_attribution',
+  'theme_beta_attribution',
+  'macro_beta_attribution'
+]
 
 /** The betas each beta attribution splits: the comparator's, or the market's and each factor's or theme's. */
 function attributedBetas(id: string): string[] {
   if (id === 'beta_attribution') return ['beta']
-  const codes = id === 'factor_beta_attribution' ? EXPOSED_FACTORS : EXPOSED_THEMES
+  const codes =
+    id === 'factor_beta_attribution'
+      ? EXPOSED_FACTORS
+      : id === 'macro_beta_attribution'
+        ? EXPOSED_MACRO
+        : EXPOSED_THEMES
   return ['market', ...Object.keys(codes).filter((code) => code !== 'market')]
 }
 
@@ -1091,7 +1114,9 @@ function attributedBetas(id: string): string[] {
  * with its level; a column `<book>/<measured|forecast>/<beta>` for the fund
  * and, against the tracked index, the active. The names and `other` add up
  * to the total; `other` has no forecast, and neither does the market in the
- * factor and theme tables (beta_attribution forecasts it).
+ * factor and theme tables (beta_attribution forecasts it). The macro table
+ * forecasts its market from the names' shrunk betas, and counts weeks
+ * rather than days (baf6e3e).
  */
 function betaAttribution(
   id: string,
@@ -1106,7 +1131,8 @@ function betaAttribution(
   const own = (name: string, column: string): number | null => {
     const forecast = column.includes('/forecast/')
     const market = column.endsWith('/market') || column.endsWith('/beta')
-    if (forecast && (name === 'other' || column.endsWith('/market'))) return null
+    const unforecast = column.endsWith('/market') && id !== 'macro_beta_attribution'
+    if (forecast && (name === 'other' || unforecast)) return null
     const book = column.startsWith('active/') ? 0.3 : 1
     const base = market
       ? between(`${run}/${id}/${name}/${column}`, 0.08, 0.22)
@@ -1144,10 +1170,16 @@ function betaAttribution(
     `comparator/${beta}`,
     Number(between(`${run}/${id}/${beta}`, 0.9, 1.1).toFixed(3))
   ])
-  const labels: [string, string][] =
+  const labelled =
     id === 'theme_beta_attribution'
-      ? Object.entries(EXPOSED_THEMES).map(([code, label]) => [`labels/${code}`, label])
-      : []
+      ? EXPOSED_THEMES
+      : id === 'macro_beta_attribution'
+        ? EXPOSED_MACRO
+        : {}
+  const labels = Object.entries(labelled).map(([code, label]): [string, string] => [
+    `labels/${code}`,
+    label
+  ])
   return {
     table: {
       index: rows.map((row) => row.name),
@@ -1157,7 +1189,7 @@ function betaAttribution(
     summary: {
       start: '2023-01-03',
       end: '2023-12-29',
-      days: 250,
+      ...(id === 'macro_beta_attribution' ? { weeks: 52 } : { days: 250 }),
       r_squared: Number(between(`${run}/${id}/r_squared`, 0.75, 0.97).toFixed(3)),
       date: '2023-10-02',
       ...Object.fromEntries<string | number | null>([...totals, ...comparator, ...labels])
@@ -1165,15 +1197,233 @@ function betaAttribution(
   }
 }
 
-/** What the theme and beta attribution tables say beside themselves (84db0ee, 0734937, 2a3d011). */
+/** The stub's rebalances: the run's quarter ends. */
+function quarterEnds(lines: Lines, years: string[]): string[] {
+  const last = lines.strategy.index.at(-1) ?? ''
+  return years
+    .flatMap((year) => ['03-31', '06-30', '09-30', '12-31'].map((day) => `${year}-${day}`))
+    .filter((date) => date >= (lines.strategy.index[0] ?? '') && date <= last)
+}
+
+/** A model with a risk forecast beside the factor model's: what its parts are called. */
+interface ForecastModel {
+  codes: Record<string, string>
+  /** The column of its factors' part together: `themes` or `macro`. */
+  part: string
+  /** The prefix of each factor's own column: `theme` or `factor`. */
+  prefix: string
+  /** Whether its labels in the summary name the market too. */
+  labelsMarket: boolean
+}
+
+const THEMATIC: ForecastModel = {
+  codes: EXPOSED_THEMES,
+  part: 'themes',
+  prefix: 'theme',
+  labelsMarket: false
+}
+const MACRO: ForecastModel = {
+  codes: EXPOSED_MACRO,
+  part: 'macro',
+  prefix: 'factor',
+  labelsMarket: true
+}
+
+/**
+ * The thematic (b17da22) and macro (3cd02d5) models' risk tables, which
+ * py-beacon lays out alike with their prefixes changed: each table's model
+ * and which of the four it is.
+ */
+const FORECAST_TABLES: Record<string, [ForecastModel, string]> = {
+  thematic_risk: [THEMATIC, 'risk'],
+  thematic_risk_contributions: [THEMATIC, 'contributions'],
+  theme_correlation: [THEMATIC, 'correlation'],
+  thematic_forecast_check: [THEMATIC, 'check'],
+  macro_risk: [MACRO, 'risk'],
+  macro_risk_contributions: [MACRO, 'contributions'],
+  macro_correlation: [MACRO, 'correlation'],
+  macro_forecast_check: [MACRO, 'check']
+}
+
+/**
+ * A model's risk table: its expected risk at each rebalance split into the
+ * market, its factors and specific, each name's contribution at the last,
+ * its factors' correlations and bets, and its forecasts against what
+ * followed. The fund tracks the index, so the tracking columns are there.
+ */
+function forecastTable(id: string, run: string, lines: Lines, years: string[]): unknown {
+  const [model, table] = FORECAST_TABLES[id] ?? [THEMATIC, 'risk']
+  const dates = quarterEnds(lines, years)
+  const draw = (key: string, low: number, high: number): number =>
+    Number(between(`${run}/${id}/${key}`, low, high).toFixed(5))
+  if (table === 'contributions') return forecastContributions(draw)
+  if (table === 'correlation') return factorCorrelation(model, dates, draw)
+  if (table === 'check') return forecastCheck(dates, draw)
+  return forecastRisk(model, dates, draw)
+}
+
+type Draw = (key: string, low: number, high: number) => number
+
+function forecastContributions(draw: Draw): unknown {
+  const names = NAMES.slice(0, 8)
+  const weights = names.map((name) => draw(`${name}/weight`, 0.05, 0.2))
+  const contributions = names.map(
+    (name, at) => (weights[at] ?? 0) * draw(`${name}/volatility`, 0.1, 0.3)
+  )
+  const total = contributions.reduce((sum, value) => sum + value, 0)
+  return {
+    index: names,
+    columns: ['weight', 'marginal', 'contribution', 'share'],
+    data: names.map((_, at) => {
+      const contribution = contributions[at] ?? 0
+      const weight = weights[at] ?? 0
+      return [weight, contribution / weight, contribution, contribution / total].map((value) =>
+        Number(value.toFixed(5))
+      )
+    })
+  }
+}
+
+function factorCorrelation(model: ForecastModel, dates: string[], draw: Draw): unknown {
+  const codes = Object.keys(model.codes)
+  const pairs = codes.flatMap((a, at) => codes.slice(at + 1).map((b) => `${a}/${b}`))
+  return {
+    index: dates,
+    columns: [...pairs, 'effective_bets', 'active_effective_bets'],
+    data: dates.map((date) => [
+      ...pairs.map((pair) => draw(`${date}/${pair}`, -0.2, 0.6)),
+      draw(`${date}/bets`, 1.5, codes.length),
+      draw(`${date}/active_bets`, 1.2, codes.length)
+    ])
+  }
+}
+
+function forecastCheck(dates: string[], draw: Draw): unknown {
+  return {
+    index: dates,
+    columns: [
+      'days',
+      'expected_volatility',
+      'realised_volatility',
+      'volatility_ratio',
+      'expected_tracking_error',
+      'realised_tracking_error',
+      'tracking_error_ratio'
+    ],
+    data: dates.map((date) => {
+      const volatility = draw(`${date}/volatility`, 0.14, 0.22)
+      const realised = volatility * draw(`${date}/volatility/ratio`, 0.7, 1.3)
+      const tracking = draw(`${date}/tracking`, 0.008, 0.02)
+      const followed = tracking * draw(`${date}/tracking/ratio`, 0.7, 1.3)
+      return [
+        63,
+        volatility,
+        realised,
+        realised / volatility,
+        tracking,
+        followed,
+        followed / tracking
+      ]
+    })
+  }
+}
+
+function forecastRisk(model: ForecastModel, dates: string[], draw: Draw): unknown {
+  const codes = Object.keys(model.codes)
+  const { part, prefix } = model
+  // The market, the factors and specific add up to the volatility, and the tracking error's alike.
+  const split = (date: string, book: string, total: number): number[] => {
+    const parts = ['market', part, 'specific'].map((name) =>
+      draw(`${date}/${book}/${name}`, 0.1, 1)
+    )
+    const sum = parts.reduce((all, value) => all + value, 0)
+    const [market, factors] = parts.map((value) => Number(((value / sum) * total).toFixed(5)))
+    // Specific is what is left, so the three add up exactly.
+    return [market ?? 0, factors ?? 0, total - (market ?? 0) - (factors ?? 0)]
+  }
+  return {
+    index: dates,
+    columns: [
+      'volatility',
+      'market',
+      part,
+      'specific',
+      `${model === MACRO ? 'macro' : 'theme'}_share`,
+      ...codes.map((code) => `${prefix}/${code}`),
+      'tracking_error',
+      'tracking_market',
+      `tracking_${part}`,
+      'tracking_specific',
+      ...codes.map((code) => `tracking_${prefix}/${code}`),
+      'covered_weight'
+    ],
+    data: dates.map((date) => {
+      const volatility = draw(`${date}/volatility`, 0.14, 0.22)
+      const tracking = draw(`${date}/tracking`, 0.008, 0.02)
+      return [
+        volatility,
+        ...split(date, 'fund', volatility),
+        draw(`${date}/share`, 0.05, 0.3),
+        ...codes.map((code) => draw(`${date}/${code}`, 0, 0.03)),
+        tracking,
+        ...split(date, 'active', tracking),
+        ...codes.map((code) => draw(`${date}/tracking/${code}`, 0, 0.004)),
+        draw(`${date}/covered`, 0.9, 1)
+      ]
+    })
+  }
+}
+
+/** A model's labels in its tables' summaries, the market's too for the macro model's. */
+function forecastLabels(model: ForecastModel): Record<string, string> {
+  const codes = model.labelsMarket ? { market: 'Market', ...model.codes } : model.codes
+  return Object.fromEntries(Object.entries(codes).map(([code, label]) => [`labels/${code}`, label]))
+}
+
+/** What a model's contributions say beside their table: the rebalance, the comparator, and the market's, factors' and specific parts. */
+function forecastSummary(model: ForecastModel, run: string): Record<string, unknown> {
+  const draw = (key: string, low: number, high: number): number =>
+    Number(between(`${run}/${model.part}/${key}`, low, high).toFixed(5))
+  return {
+    date: '2023-10-02',
+    against: 'index',
+    tracking_error: 0.012,
+    ...Object.fromEntries(
+      ['market', ...Object.keys(model.codes)].flatMap((part) => [
+        [`factors/${part}/exposure`, draw(`${part}/exposure`, -0.2, 0.3)],
+        [`factors/${part}/contribution`, draw(`${part}/contribution`, 0, 0.004)],
+        [`factors/${part}/share`, draw(`${part}/share`, 0, 0.25)]
+      ])
+    ),
+    'specific/contribution': 0.006,
+    'specific/share': 0.5,
+    ...forecastLabels(model)
+  }
+}
+
+/** What the theme, beta attribution and model risk tables say beside themselves (84db0ee, 0734937, 2a3d011, b17da22, 3cd02d5). */
 function tableSummary(id: string, run: string): Record<string, unknown> | undefined {
   if (BETA_ATTRIBUTIONS.includes(id)) return betaAttribution(id, run).summary
-  if (id !== 'theme_exposures' && id !== 'theme_betas') return undefined
   // The themes are a setting, so their labels come with the run.
+  const forecast = FORECAST_TABLES[id]
+  if (forecast?.[1] === 'risk') return forecastLabels(forecast[0])
+  if (forecast?.[1] === 'contributions') return forecastSummary(forecast[0], run)
   const labels = Object.fromEntries(
     Object.entries(EXPOSED_THEMES).map(([code, label]) => [`labels/${code}`, label])
   )
   if (id === 'theme_exposures') return labels
+  // The macro model's labels name the market too, as its risk tables' do (0fbc3a2).
+  if (id === 'macro_exposures') return forecastLabels(MACRO)
+  if (id === 'macro_betas') {
+    return {
+      r_squared: Number(between(`${run}/macro_betas/r_squared`, 0.6, 0.9).toFixed(3)),
+      observations: 52,
+      ...Object.fromEntries(
+        Object.entries(EXPOSED_MACRO).map(([code, label]) => [`labels/${code}`, label])
+      )
+    }
+  }
+  if (id !== 'theme_betas') return undefined
   return {
     r_squared: Number(between(`${run}/theme_betas/r_squared`, 0.75, 0.97).toFixed(3)),
     observations: 250,
@@ -1183,11 +1433,14 @@ function tableSummary(id: string, run: string): Record<string, unknown> | undefi
 
 function tableOf(statistic: StubStatistic, run: string, lines: Lines, years: string[]): unknown {
   const columns = statistic.columns ?? []
-  if (statistic.id === 'factor_exposures' || statistic.id === 'theme_exposures') {
+  if (['factor_exposures', 'theme_exposures', 'macro_exposures'].includes(statistic.id)) {
     return loadingsTable(statistic, run, lines, years)
   }
   if (statistic.id === 'theme_betas') return themeBetasTable(run)
+  // The macro model's are fitted on weeks, but laid out as the themes' (baf6e3e).
+  if (statistic.id === 'macro_betas') return themeBetasTable(run, 'macro_betas')
   if (statistic.id === 'measured_contributions') return measuredContributions(run)
+  if (statistic.id in FORECAST_TABLES) return forecastTable(statistic.id, run, lines, years)
   if (BETA_ATTRIBUTIONS.includes(statistic.id)) return betaAttribution(statistic.id, run).table
   const portfolio = portfolioTable(statistic.id, run, lines.benchmark !== undefined)
   if (portfolio !== undefined) {

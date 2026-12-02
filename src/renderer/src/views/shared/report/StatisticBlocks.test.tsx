@@ -8,7 +8,7 @@ const THEME_BETAS: LaidOutStatistic = {
   spec: {
     id: 'theme_betas',
     label: 'Theme betas',
-    category: 'Factors',
+    category: 'factors',
     kind: 'table',
     unit: 'ratio',
     part: 'risk',
