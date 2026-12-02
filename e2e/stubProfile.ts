@@ -221,46 +221,53 @@ function modelled(name: Name): number[] {
 }
 
 /*
- * Its themes, as provisional parts until py-beacon settles them with Karan
- * (2026-11-28): `thematic_exposures` a theme score a rebalance, and
- * `thematic_betas` its returns' beta to each theme's after the market and the
- * style factors, shaped as the factor parts are. Seeded on their own, so
- * adding them moves none of the name's other figures.
+ * Its themes (BN-490, BN-491): `theme_exposures` its score a rebalance, the
+ * share of its business in each theme, 0 to 1 and 0 with no row; and
+ * `theme_betas` its returns' beta to each theme's, fitted on the market and
+ * the themes together with no style factors, so the market's beta is there
+ * too. Shaped as the factor parts are. Seeded on their own, so adding them
+ * moves none of the name's other figures.
  */
-function thematicExposures(name: Name): Part {
+function themeExposures(name: Name): Part {
   const rows = modelled(name)
   const next = random(seedOf(`${name.identifier}/themes`))
-  const base = Object.keys(THEMES).map(() => next() * 1.4 - 0.4)
+  // Most names are in no theme or little of one, and a few mostly in one.
+  const base = Object.keys(THEMES).map(() => {
+    const draw = next()
+    return draw < 0.5 ? 0 : draw < 0.85 ? 0.3 * next() : 0.5 + 0.5 * next()
+  })
   return {
     columns: Object.entries(THEMES).map(([theme, label]) =>
-      col(`exposure/${theme}`, label, 'ratio')
+      col(`exposure/${theme}`, label, 'fraction')
     ),
     dates: rows.map((at) => name.dates[name.rebalances[at] ?? 0] ?? ''),
     data: rows.map((_, row) =>
-      base.map((exposure) => Number((exposure + 0.15 * Math.sin(row + exposure)).toFixed(3)))
+      base.map((score) =>
+        score === 0 ? 0 : Number(Math.min(1, score + 0.05 * Math.sin(row + score)).toFixed(3))
+      )
     )
   }
 }
 
-function thematicBetas(name: Name): Part {
+function themeBetas(name: Name): Part {
   const rows = modelled(name)
   const next = random(seedOf(`${name.identifier}/theme-betas`))
+  const fitted = Object.entries({ market: 'Market', ...THEMES })
   return {
     columns: [
-      ...Object.entries(THEMES).flatMap(([theme, label]) => [
-        col(`beta/${theme}`, `${label} beta`, 'ratio'),
-        col(`t_stat/${theme}`, `${label} t-statistic`, 'ratio')
-      ]),
+      ...fitColumns(fitted),
       col('r_squared', 'R-squared', 'fraction'),
       col('observations', 'Observations', 'count')
     ],
     dates: rows.map((at) => name.dates[name.rebalances[at] ?? 0] ?? ''),
     data: rows.map(() => [
-      ...Object.keys(THEMES).flatMap(() => {
-        const beta = next() * 1.0 - 0.3
-        const t = beta / (0.2 + 0.2 * next())
-        return [Number(beta.toFixed(3)), Number(t.toFixed(2))]
-      }),
+      ...fitRow(
+        fitted.map(([theme]): Fit => {
+          const own = next() * 1.0 - 0.3
+          const t = own / (0.2 + 0.2 * next())
+          return { own, t, sector: theme === 'market' ? 1 : 0.1, shrink: 0.2 + 0.5 * next() }
+        })
+      ),
       Number((0.05 + 0.2 * next()).toFixed(3)),
       252
     ])
@@ -326,13 +333,48 @@ function factorExposures(name: Name): Part {
   }
 }
 
+/** A name's fit to one series: its own beta and t-statistic, and the sector average it is shrunk toward. */
+interface Fit {
+  own: number
+  t: number
+  sector: number
+  /** The weight on the sector average, 0 to 1. */
+  shrink: number
+}
+
+/**
+ * A betas part's columns as py-beacon lays them out with shrinkage on, its
+ * default (740d01a): the shrunk betas, the own, the sector averages, the
+ * weights on them, then the own betas' t-statistics.
+ */
+function fitColumns(fitted: [string, string][]): Column[] {
+  return [
+    ...fitted.map(([code, label]) => col(`beta/${code}`, `${label} beta`, 'ratio')),
+    ...fitted.map(([code, label]) => col(`own/${code}`, `${label} beta (own)`, 'ratio')),
+    ...fitted.map(([code, label]) =>
+      col(`sector/${code}`, `${label} beta, sector average`, 'ratio')
+    ),
+    ...fitted.map(([code, label]) => col(`shrink/${code}`, `${label} shrink weight`, 'fraction')),
+    ...fitted.map(([code, label]) => col(`t_stat/${code}`, `${label} t-statistic`, 'ratio'))
+  ]
+}
+
+/** A row of `fitColumns`, each beta drawn with its own t so the two agree. */
+function fitRow(fits: Fit[]): number[] {
+  const three = (value: number): number => Number(value.toFixed(3))
+  return [
+    ...fits.map((fit) => three((1 - fit.shrink) * fit.own + fit.shrink * fit.sector)),
+    ...fits.map((fit) => three(fit.own)),
+    ...fits.map((fit) => three(fit.sector)),
+    ...fits.map((fit) => three(fit.shrink)),
+    ...fits.map((fit) => Number(fit.t.toFixed(2)))
+  ]
+}
+
 function factorBetas(name: Name): Part {
   const rows = modelled(name)
   const columns = [
-    ...FACTORS.flatMap((factor) => [
-      col(`beta/${factor}`, `${capital(factor)} beta`, 'ratio'),
-      col(`t_stat/${factor}`, `${capital(factor)} t-statistic`, 'ratio')
-    ]),
+    ...fitColumns(FACTORS.map((factor): [string, string] => [factor, capital(factor)])),
     col('r_squared', 'R-squared', 'fraction'),
     col('observations', 'Observations', 'count')
   ]
@@ -340,12 +382,17 @@ function factorBetas(name: Name): Part {
     columns,
     dates: rows.map((at) => name.dates[name.rebalances[at] ?? 0] ?? ''),
     data: rows.map(() => [
-      ...FACTORS.flatMap((factor) => {
-        const beta = factor === 'market' ? 0.9 + 0.4 * name.next() : name.next() * 1.2 - 0.6
-        // Single-name betas are noisy: a style beta's t-statistic is often under 2.
-        const t = beta / (factor === 'market' ? 0.08 : 0.25 + 0.2 * name.next())
-        return [Number(beta.toFixed(3)), Number(t.toFixed(2))]
-      }),
+      ...fitRow(
+        FACTORS.map((factor): Fit => {
+          const market = factor === 'market'
+          const own = market ? 0.9 + 0.4 * name.next() : name.next() * 1.2 - 0.6
+          // Single-name betas are noisy: a style beta's t-statistic is often under 2,
+          // and the noisier the beta, the more it leans on its sector's.
+          const t = own / (market ? 0.08 : 0.25 + 0.2 * name.next())
+          const shrink = market ? 0.05 + 0.1 * name.next() : 0.3 + 0.5 * name.next()
+          return { own, t, sector: market ? 1.05 : 0.15, shrink }
+        })
+      ),
       Number((0.3 + 0.4 * name.next()).toFixed(3)),
       252
     ])
@@ -360,8 +407,8 @@ function style(name: Name): Part {
     columns: [
       col('size_position', 'Size position'),
       col('style_position', 'Style position'),
-      col('size', 'Size', null, { large: 'Large', mid: 'Mid', small: 'Small' }),
-      col('style', 'Style', null, { value: 'Value', blend: 'Blend', growth: 'Growth' }),
+      col('size', 'Size'),
+      col('style', 'Style'),
       col('moved', 'Moved box')
     ],
     dates: name.rebalances.map((at) => name.dates[at] ?? ''),
@@ -380,19 +427,30 @@ function style(name: Name): Part {
 }
 
 /**
- * Its place in the theme box at each rebalance (provisional, 2026-11-28):
- * its size as in the style box, and across how thematic it is, three times
- * its highest theme score at the latest scoring by then, so it agrees with
- * the Exposures face.
+ * How thematic a set of scores is, as py-beacon measures it (BN-489): their
+ * length, capped at 1, mapped piecewise linearly so 0.15 falls at place 1,
+ * 0.5 at 2 and 1 at 3. Core under 0.15, mixed to 0.5, thematic over.
+ */
+export function themePlace(scores: readonly number[]): number {
+  const length = Math.min(1, Math.sqrt(scores.reduce((sum, score) => sum + score * score, 0)))
+  if (length <= 0.15) return length / 0.15
+  if (length <= 0.5) return 1 + (length - 0.15) / 0.35
+  return 2 + (length - 0.5) / 0.5
+}
+
+/**
+ * Its place in the theme box at each rebalance (BN-491): its size as in the
+ * style box, and across how thematic its scores at the latest scoring by then
+ * are, so it agrees with the Exposures face.
  */
 function theme(name: Name, style: Part): Part {
-  const scored = thematicExposures(name)
+  const scored = themeExposures(name)
   let previous = ''
   return {
     columns: [
       col('size_position', 'Size position'),
       col('theme_position', 'Theme position'),
-      col('size', 'Size', null, { large: 'Large', mid: 'Mid', small: 'Small' }),
+      col('size', 'Size'),
       col('theme', 'Theme', null, {
         core: 'Core',
         mixed: 'Mixed',
@@ -405,7 +463,7 @@ function theme(name: Name, style: Part): Part {
       const date = style.dates[at] ?? ''
       const latest = scored.dates.filter((day) => day <= date).length - 1
       const scores = (scored.data[Math.max(0, latest)] ?? []).map(Number)
-      const across = Math.min(2.95, Math.max(0.05, 3 * Math.max(0, ...scores)))
+      const across = themePlace(scores)
       const code = across < 1 ? 'core' : across < 2 ? 'mixed' : 'thematic'
       const cell = `${String(row[2])}/${code}`
       const moved = previous !== '' && previous !== cell
@@ -425,7 +483,7 @@ function styleTheme(style: Part, themed: Part): Part {
     columns: [
       col('style_position', 'Style position'),
       col('theme_position', 'Theme position'),
-      col('style', 'Style', null, { value: 'Value', blend: 'Blend', growth: 'Growth' }),
+      col('style', 'Style'),
       col('theme', 'Theme', null, { core: 'Core', mixed: 'Mixed', thematic: 'Thematic' }),
       col('moved', 'Moved box')
     ],
@@ -735,8 +793,8 @@ export function profileOf(
     liquidity: liquidity(name),
     factor_exposures: factorExposures(name),
     factor_betas: factorBetas(name),
-    thematic_exposures: thematicExposures(name),
-    thematic_betas: thematicBetas(name)
+    theme_exposures: themeExposures(name),
+    theme_betas: themeBetas(name)
   }
   const styled = style(name)
   const themed = theme(name, styled)

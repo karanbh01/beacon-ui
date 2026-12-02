@@ -98,14 +98,14 @@ holdings_range|Holdings over the run|Portfolio|table|-|portfolio|-
 risk_rating|Risk rating and tracking band|Risk|table|-|performance|-
 risk_distribution|Days at each risk rating and tracking band|Risk|table|-|performance|-
 style_box|Style box|Portfolio|table|-|portfolio|-
-style_positions|Style box positions|Portfolio|table|-|portfolio|-
+style_positions|Style positions|Portfolio|table|-|portfolio|-
 style_classification|Style classification|Portfolio|table|-|portfolio|-
-theme_box|Theme box|Portfolio|table|-|portfolio|-
-theme_positions|Theme box positions|Portfolio|table|-|portfolio|-
-theme_classification|Theme classification|Portfolio|table|-|portfolio|-
-style_theme_box|Style by theme box|Portfolio|table|-|portfolio|-
-style_theme_positions|Style by theme box positions|Portfolio|table|-|portfolio|-
-style_theme_classification|Style by theme classification|Portfolio|table|-|portfolio|-
+theme_box|Theme box|Portfolio|table|fraction|portfolio|-
+theme_positions|Theme positions|Portfolio|table|fraction|portfolio|-
+theme_classification|Theme classification|Portfolio|table|fraction|portfolio|-
+style_theme_box|Style and theme box|Portfolio|table|fraction|portfolio|-
+style_theme_positions|Style and theme positions|Portfolio|table|fraction|portfolio|-
+style_theme_classification|Style and theme classification|Portfolio|table|fraction|portfolio|-
 holdings_distribution|Days at each holdings count|Portfolio|table|-|portfolio|-
 group_weights|Group weights|Portfolio|table|-|portfolio|-
 group_exposures|Sector and country weights|Portfolio|table|-|portfolio|-
@@ -128,10 +128,11 @@ etf_premium|ETF premium|ETF|table|-|portfolio|-
 futures_trading|Futures trading|Futures|table|-|portfolio|-
 futures_basis|Futures basis|Futures|series|bps|portfolio|-
 futures_basis_risk|Futures basis risk|Futures|figures|fraction|portfolio|-
-factor_exposures|Factor exposures|Factors|table|-|risk|-
-thematic_exposures|Thematic exposures|Factors|table|-|risk|-
+factor_exposures|Factor exposures|Factors|table|ratio|risk|-
+theme_exposures|Theme exposures|Factors|table|fraction|risk|-
 factor_returns|Factor returns|Factors|table|-|risk|-
 factor_betas|Factor betas|Factors|figures|ratio|risk|M
+theme_betas|Theme betas|Factors|table|ratio|risk|M
 value_at_risk|Value at risk|Value at risk|figures|fraction|risk|M
 expected_shortfall|Expected shortfall|Value at risk|figures|fraction|risk|H
 stress_windows|Stress windows|Value at risk|table|-|risk|-
@@ -157,6 +158,9 @@ days_to_sell|Days to sell and sellable share|Liquidity|table|-|portfolio|-
 contribution|Contribution by name and group|Attribution|table|-|attribution|-
 active_attribution|Active attribution|Attribution|table|-|attribution|-
 brinson_fachler|Brinson-Fachler effects|Attribution|table|-|attribution|-
+beta_attribution|Beta attribution|Attribution|table|ratio|attribution|-
+factor_beta_attribution|Factor beta attribution|Attribution|table|ratio|attribution|-
+theme_beta_attribution|Theme beta attribution|Attribution|table|ratio|attribution|-
 currency_attribution|Currency attribution|Attribution|table|-|attribution|-
 factor_attribution|Factor attribution|Attribution|table|-|attribution|-
 implementation_breakdown|Implementation breakdown|Attribution|table|-|attribution|-
@@ -180,12 +184,6 @@ export const EXPOSED_THEMES: Record<string, string> = {
   biotechnology: 'Biotechnology'
 }
 export const LOADING_BOOKS = ['fund', 'index', 'benchmark', 'active']
-/** A column a book and factor, `fund/size`, labelled with the factor's name. */
-function loadingColumns(names: Record<string, string>): ReturnType<typeof col>[] {
-  return LOADING_BOOKS.flatMap((book) =>
-    Object.entries(names).map(([code, label]) => col(`${book}/${code}`, label, 'ratio'))
-  )
-}
 /** The theme box's columns, core to thematic. */
 const THEMED = { core: 'Core', mixed: 'Mixed', thematic: 'Thematic' }
 const STYLED = { value: 'Value', blend: 'Blend', growth: 'Growth' }
@@ -272,8 +270,8 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
     col('index', 'Index', 'fraction'),
     col('benchmark', 'Benchmark', 'fraction')
   ],
-  // Provisional (Karan, 2026-11-28): the theme box's three tables, shaped as
-  // the style box's, with how thematic a name is across in place of style.
+  // py-beacon dcced16 (BN-489): the theme box's three tables, shaped as the
+  // style box's, with how thematic a name is across in place of style.
   theme_classification: [
     {
       ...col('portfolio', 'Portfolio'),
@@ -299,8 +297,8 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
     col('index', 'Index', 'fraction'),
     col('benchmark', 'Benchmark', 'fraction')
   ],
-  // Provisional (Karan, 2026-11-29): style down and theme across, the same
-  // three tables with a column named for each axis.
+  // py-beacon dcced16 (BN-489): style down and theme across, the same three
+  // tables with a column named for each axis.
   style_theme_classification: [
     {
       ...col('portfolio', 'Portfolio'),
@@ -559,12 +557,6 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
   ],
   etf_premium: [col('measure', 'Measure'), col('value', 'Value', 'fraction')],
   futures_trading: [col('measure', 'Measure'), col('value', 'Value', 'money')],
-  // py-beacon's: each book's standardised exposure at each rebalance, a
-  // column a book and factor; the index's and benchmark's are asked for, the
-  // engine has the fund's and the active ones.
-  factor_exposures: loadingColumns(EXPOSED_FACTORS),
-  // Provisional (Karan, 2026-11-29): the themes' scores, shaped alike.
-  thematic_exposures: loadingColumns(EXPOSED_THEMES),
   factor_returns: [
     col('factor', 'Factor'),
     col('return', 'Return', 'fraction'),
@@ -585,7 +577,13 @@ const COLUMNS: Record<string, StubStatistic['columns']> = {
     col('weight', 'Weight', 'fraction'),
     col('contribution', 'Contribution', 'fraction')
   ],
-  measured_contributions: [col('name', 'Name'), col('contribution', 'Contribution', 'fraction')],
+  // Names are the index, not a column; the tracking pair needs a tracked comparator (eddda70).
+  measured_contributions: [
+    col('share', 'Share of risk', 'fraction'),
+    col('volatility', 'Volatility', 'fraction'),
+    col('tracking_share', 'Share of tracking risk', 'fraction'),
+    col('tracking_error', 'Contribution to tracking error', 'fraction')
+  ],
   herfindahl: [
     col('measure', 'Measure'),
     col('fund', 'Fund', 'ratio'),
@@ -785,11 +783,11 @@ const REPORTS: {
   {
     id: 'factsheet',
     label: 'Factsheet',
-    core: 'Total return, CAGR, Trailing returns, Period returns, Volatility, Max drawdown, Sharpe, Tracking difference, Tracking error, Information ratio, Annualised relative return, Beta, Correlation, Alpha+t, Holdings count, Group weights, Characteristics, Two-way turnover, AUM and units, Net flows, Income yields, ETF premium, Factor betas, Average correlation, Top weights and coverage',
+    core: 'Total return, CAGR, Trailing returns, Period returns, Volatility, Max drawdown, Sharpe, Tracking difference, Tracking error, Information ratio, Annualised relative return, Beta, Correlation, Alpha+t, Holdings count, Group weights, Characteristics, Two-way turnover, AUM and units, Net flows, Income yields, ETF premium, Factor betas, Theme betas, Average correlation, Top weights and coverage',
     adds: 'Money-weighted return, Best/worst periods, Share positive, Avg gain/loss, Streaks, Arith/geo mean, Hit rate, Month of year, Drawdown episodes, Sortino, Calmar, Upside potential, Martin, Sterling, Burke, PSR, IR t-stat, R², Residual risk, Treynor, Up/down capture, Batting average, Downside TE, Relative drawdowns, TD by year, One-way turnover, Dividend growth, VaR, ES, Stress windows, Herfindahl',
     optional: 'Omega, Kappa 3, Gain to pain, Deflated Sharpe, Lo Sharpe, Concentration curve',
     rollCore: 'Volatility',
-    rollExtended: 'Vol, MDD, Sharpe, PSR, DSR, TE, IR, Beta, Corr, Alpha, Factor betas'
+    rollExtended: 'Vol, MDD, Sharpe, PSR, DSR, TE, IR, Beta, Corr, Alpha, Factor betas, Theme betas'
   },
   {
     id: 'performance',
@@ -803,17 +801,17 @@ const REPORTS: {
   {
     id: 'risk',
     label: 'Risk',
-    core: 'Vol, MDD, Factor exposures, Factor returns, Factor betas, VaR, ES, Stress windows, Expected vol and TE, Risk contributions, Diversification ratio, Avg correlation, Top weights, Gini and entropy, Conc. by risk, Days to sell, Concentration curve',
+    core: 'Vol, MDD, Factor exposures, Theme exposures, Factor returns, Factor betas, Theme betas, VaR, ES, Stress windows, Expected vol and TE, Risk contributions, Diversification ratio, Avg correlation, Top weights, Gini and entropy, Conc. by risk, Days to sell, Concentration curve',
     adds: 'Drawdown episodes, Downside dev, Semi-var, Skew, Kurtosis, Tail ratio, Serial corr, Histogram, Bootstrap, Rolling outcomes, Crisis returns, Crisis summary, Regime figures, Measured contributions, Herfindahl, Absorption, Conc. by outcome, Drift',
     optional: '',
     rollCore: 'Vol, MDD',
-    rollExtended: 'Vol, MDD, Factor betas, VaR'
+    rollExtended: 'Vol, MDD, Factor betas, Theme betas, VaR'
   },
   {
     id: 'tracking_error',
     label: 'Tracking error',
     core: 'TD, TE, IR, Beta, Corr, TD by year, Expected vol and TE, Risk contributions, Active attribution, Implementation breakdown',
-    adds: 'IR t, Ann. relative return, Alpha, R², Residual, Treynor, Up/down, Batting, Downside TE, Relative DD, Rolling outcomes, One-way turnover, Costs by kind, Cash band events, Futures basis risk, Factor exposures, Days to sell, Brinson-Fachler, Factor attribution',
+    adds: 'IR t, Ann. relative return, Alpha, R², Residual, Treynor, Up/down, Batting, Downside TE, Relative DD, Rolling outcomes, One-way turnover, Costs by kind, Cash band events, Futures basis risk, Factor exposures, Theme exposures, Days to sell, Brinson-Fachler, Factor attribution',
     optional: '',
     rollCore: 'TE, IR, Beta, Corr',
     rollExtended: 'TE, IR, Beta, Corr'
@@ -821,26 +819,26 @@ const REPORTS: {
   {
     id: 'factor',
     label: 'Factor',
-    core: 'Factor exposures, Factor returns, Factor betas, Expected vol and TE, Risk contributions, Factor attribution',
+    core: 'Factor exposures, Theme exposures, Factor returns, Factor betas, Theme betas, Expected vol and TE, Risk contributions, Factor attribution',
     adds: 'Conc. by risk',
     optional: '',
     rollCore: '',
-    rollExtended: 'Factor betas'
+    rollExtended: 'Factor betas, Theme betas'
   },
   {
     id: 'portfolio',
     label: 'Portfolio',
-    core: 'Holdings count, Group weights, Characteristics, One-way turnover, Costs by kind, Income yields, Factor exposures, Herfindahl, Top weights, Days to sell',
-    adds: 'Two-way turnover, Trades/buys/sells/mean trade, Cost per unit traded, AUM and units, Net flows, Dividend growth, Factor returns, Factor betas, Gini, Conc. by risk, Absorption, Conc. by outcome, Drift, Concentration curve',
+    core: 'Holdings count, Group weights, Characteristics, One-way turnover, Costs by kind, Income yields, Factor exposures, Theme exposures, Herfindahl, Top weights, Days to sell',
+    adds: 'Two-way turnover, Trades/buys/sells/mean trade, Cost per unit traded, AUM and units, Net flows, Dividend growth, Factor returns, Factor betas, Theme betas, Gini, Conc. by risk, Absorption, Conc. by outcome, Drift, Concentration curve',
     optional: '',
     rollCore: '',
-    rollExtended: 'Factor betas'
+    rollExtended: 'Factor betas, Theme betas'
   },
   {
     id: 'attribution',
     label: 'Attribution',
     core: 'Contribution by name and group, Active attribution, Brinson-Fachler, Implementation breakdown',
-    adds: 'Costs by kind, Factor exposures, Currency attribution, Factor attribution',
+    adds: 'Costs by kind, Factor exposures, Theme exposures, Beta attribution, Factor beta attribution, Theme beta attribution, Currency attribution, Factor attribution',
     optional: '',
     rollCore: '',
     rollExtended: ''
@@ -956,5 +954,11 @@ export const CATALOGUE_UNAVAILABLE = [
     label: 'Too short',
     help: 'The window is shorter than this statistic needs.'
   },
-  { code: 'run_predates', label: 'Run predates 0.10.0', help: 'Backtest again to compute it.' }
+  { code: 'run_predates', label: 'Run predates 0.10.0', help: 'Backtest again to compute it.' },
+  // py-beacon dcced16 (BN-489).
+  {
+    code: 'no_themes',
+    label: 'No themes',
+    help: "The run's data had no scores for the themes asked for."
+  }
 ]

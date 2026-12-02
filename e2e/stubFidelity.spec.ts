@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { CATALOGUE_STATISTICS } from './stubAnalyticsCatalogue'
 
 /**
  * The fake engine must refuse what the real one refuses (BU-88).
@@ -28,7 +29,10 @@ import { expect, test } from './fixtures'
  * VALUES, which a real store does not have.
  */
 
-/** A name the store carries, and an index it holds a definition for. */
+/**
+ * A name the store carries, which STRATEGY's run held (its profile is a 422
+ * otherwise), and an index the store holds a definition for.
+ */
 const IDENTIFIER = process.env.BEACON_LIVE_IDENTIFIER ?? 'CMP000'
 const INDEX = process.env.BEACON_LIVE_INDEX ?? 'TECH10'
 /** A stored strategy with a run, and one never run (py-beacon 0.9.0). */
@@ -107,9 +111,11 @@ test('reference data answers for the identifier asked for', async ({ engine }) =
   const payload = (await response.json()) as { identifier: string; fields: Record<string, unknown> }
 
   // The identifier, not a name: a real store's names are its own, and the
-  // claim here is that the row belongs to what was asked for.
+  // claim here is that the row belongs to what was asked for. A field is
+  // named as the store's column is, NAME in py-beacon's fixture (2026-11-30),
+  // so either case, as the app reads it.
   expect(payload.identifier).toBe(IDENTIFIER)
-  expect(payload.fields.name).toBeDefined()
+  expect(payload.fields.NAME ?? payload.fields.name).toBeDefined()
 })
 
 test('the index list returns whole documents, as the endpoint does', async ({ engine }) => {
@@ -350,6 +356,282 @@ test('the preview’s caps are the reference answer’s, field for field', async
       'local_currency'
     ]) {
       expect(asset[key], `${String(asset.identifier)} ${key}`).toEqual(entry?.fields?.[key] ?? null)
+    }
+  }
+})
+
+/*
+ * Themes (py-beacon BN-489..493, 0.11.0). The stub was built from the names
+ * agreed between the two sessions before the engine had any of it, so these
+ * are where that agreement meets what was built.
+ */
+const THEME_STATISTICS = [
+  'theme_positions',
+  'theme_box',
+  'theme_classification',
+  'style_theme_positions',
+  'style_theme_box',
+  'style_theme_classification',
+  'theme_exposures',
+  'theme_betas'
+]
+/** Why a run can lack a theme statistic or part: no scores, or stored before they were kept. */
+const THEMELESS = ['no_themes', 'run_predates']
+
+interface Column {
+  name: string
+  label: string
+  unit?: string | null
+  labels?: Record<string, string> | null
+}
+
+/** What the app reads off a column; a missing unit or labels is the same as null. */
+function readOf(columns: readonly Column[] | undefined): Column[] {
+  return (columns ?? []).map((column) => ({
+    name: column.name,
+    label: column.label,
+    unit: column.unit ?? null,
+    labels: column.labels ?? null
+  }))
+}
+
+test('the theme statistics are catalogued as the stub has them', async ({ engine }) => {
+  const options = (await get(engine, '/analysis/options')).body as unknown as {
+    statistics: { id: string; unit: string | null; columns?: Column[] }[]
+    unavailable: { code: string }[]
+  }
+  for (const id of THEME_STATISTICS) {
+    const live = options.statistics.find((statistic) => statistic.id === id)
+    const stub = CATALOGUE_STATISTICS.find((statistic) => statistic.id === id)
+    expect(live, id).toBeDefined()
+    // A score is a share of the business, so theme_exposures is a fraction.
+    expect(live?.unit, id).toBe(stub?.unit)
+    // theme_exposures has none: the themes are a setting, so not known ahead.
+    expect(readOf(live?.columns), id).toEqual(readOf(stub?.columns))
+  }
+  expect(options.unavailable.map((reason) => reason.code)).toContain('no_themes')
+})
+
+test('a run gives each theme statistic, or says why not', async ({ engine }) => {
+  const answer = (await get(engine, `/strategies/${STRATEGY}/analytics`)).body as unknown as {
+    status: string
+    analytics: {
+      statistics: Record<
+        string,
+        { point: { index: unknown[]; columns: string[] }; summary?: Record<string, unknown> }
+      >
+      unavailable: Record<string, { code: string }>
+    } | null
+  }
+  expect(answer.status, 'BEACON_LIVE_STRATEGY needs a run analysed').toBe('computed')
+  const catalogue = new Map(CATALOGUE_STATISTICS.map((statistic) => [statistic.id, statistic]))
+  for (const id of THEME_STATISTICS) {
+    const given = answer.analytics?.statistics[id]
+    const missing = answer.analytics?.unavailable[id]
+    if (given === undefined) {
+      expect(THEMELESS, `${id} neither given nor said to be unavailable`).toContain(missing?.code)
+      continue
+    }
+    if (id === 'theme_exposures') {
+      // Each theme's label comes with the run, as the catalogue cannot know them.
+      for (const column of given.point.columns) {
+        expect(column).toMatch(/^(fund|index|benchmark|active)\//)
+        const code = column.slice(column.indexOf('/') + 1)
+        expect(typeof given.summary?.[`labels/${code}`], `labels/${code}`).toBe('string')
+      }
+      continue
+    }
+    if (id === 'theme_betas') {
+      // The fund fitted as a name's theme betas are (0734937): alpha, the market, then each theme.
+      expect(given.point.columns).toEqual(['coefficient', 'std_error', 't_stat'])
+      expect(given.point.index.slice(0, 2)).toEqual(['alpha', 'market'])
+      for (const code of given.point.index.slice(2)) {
+        expect(typeof given.summary?.[`labels/${String(code)}`], `labels/${String(code)}`).toBe(
+          'string'
+        )
+      }
+      expect(typeof given.summary?.r_squared).toBe('number')
+      expect(typeof given.summary?.observations).toBe('number')
+      continue
+    }
+    // A book the run lacks has no column, so the run's are among the catalogue's.
+    const named = (catalogue.get(id)?.columns ?? []).map((column) => column.name)
+    for (const column of given.point.columns) expect(named, id).toContain(column)
+  }
+})
+
+test("a name's theme betas carry the market beside its themes", async ({ engine }) => {
+  const profile = (await get(engine, `/strategies/${STRATEGY}/instrument/${IDENTIFIER}?by=quarter`))
+    .body as unknown as {
+    parts: Record<string, { columns: Column[] }>
+    unavailable: Record<string, string>
+  }
+  for (const part of ['theme_exposures', 'theme_betas', 'theme', 'style_theme']) {
+    expect(
+      profile.parts[part] !== undefined || profile.unavailable[part] !== undefined,
+      `${part} neither given nor said to be unavailable`
+    ).toBe(true)
+  }
+  // Where it sits in each theme box, read by the box's two positions (BN-491).
+  for (const [part, down] of [
+    ['theme', 'size_position'],
+    ['style_theme', 'style_position']
+  ] as const) {
+    const placed = profile.parts[part]
+    if (placed === undefined) continue
+    const names = placed.columns.map((column) => column.name)
+    expect(names, part).toEqual(expect.arrayContaining([down, 'theme_position', 'theme']))
+  }
+  const exposures = profile.parts.theme_exposures
+  const betas = profile.parts.theme_betas
+  if (exposures === undefined || betas === undefined) return
+
+  const themes = exposures.columns.map((column) => {
+    expect(column.name).toMatch(/^exposure\//)
+    expect(column.unit, column.name).toBe('fraction')
+    return column.name.slice('exposure/'.length)
+  })
+  const fitted = betas.columns.map((column) => column.name)
+  for (const name of ['market', ...themes]) {
+    expect(fitted).toContain(`beta/${name}`)
+    expect(fitted).toContain(`t_stat/${name}`)
+  }
+  expect(fitted).toEqual(expect.arrayContaining(['r_squared', 'observations']))
+})
+
+/*
+ * A name's betas shrunk toward its sector's (py-beacon BN-498, 740d01a), on
+ * by default: beta/ is the shrunk figure, beside own/, sector/ and shrink/,
+ * and t_stat/ stays the own beta's.
+ */
+const SHRUNK = [
+  ['beta', '', 'ratio'],
+  ['own', ' (own)', 'ratio'],
+  ['sector', ', sector average', 'ratio'],
+  ['shrink', ' shrink weight', 'fraction'],
+  ['t_stat', '', 'ratio']
+] as const
+
+test("a name's betas are shrunk toward its sector's, beside its own", async ({ engine }) => {
+  const profile = (await get(engine, `/strategies/${STRATEGY}/instrument/${IDENTIFIER}?by=quarter`))
+    .body as unknown as {
+    parts: Record<string, { columns: Column[]; data: (number | null)[][] }>
+  }
+  for (const part of ['factor_betas', 'theme_betas']) {
+    const given = profile.parts[part]
+    if (given === undefined) continue
+    const names = given.columns.map((column) => column.name)
+    const codes = names.filter((name) => name.startsWith('beta/')).map((name) => name.slice(5))
+    expect(codes[0], part).toBe('market')
+    expect(names, part).toEqual([
+      ...SHRUNK.flatMap(([prefix]) => codes.map((code) => `${prefix}/${code}`)),
+      'r_squared',
+      'observations'
+    ])
+    for (const [prefix, words, unit] of SHRUNK.slice(1, 4)) {
+      const column = given.columns.find((candidate) => candidate.name === `${prefix}/market`)
+      expect(column?.label, `${part} ${prefix}/market`).toContain(words)
+      expect(column?.unit, `${part} ${prefix}/market`).toBe(unit)
+    }
+    for (const code of codes) {
+      const at = names.indexOf(`shrink/${code}`)
+      for (const row of given.data) {
+        const weight = row[at]
+        if (weight === null || weight === undefined) continue
+        expect(weight, `${part} shrink/${code}`).toBeGreaterThanOrEqual(0)
+        expect(weight, `${part} shrink/${code}`).toBeLessThanOrEqual(1)
+      }
+    }
+  }
+})
+
+interface Frame {
+  index: unknown[]
+  columns: string[]
+  data: (string | number | null)[][]
+}
+
+/** STRATEGY's analytics, its tables as frames with what they say beside them. */
+async function analyticsOf(engine: Parameters<typeof get>[0]): Promise<{
+  statistics: Record<string, { point: Frame; summary?: Record<string, unknown> }>
+  unavailable: Record<string, { code: string }>
+}> {
+  const answer = (await get(engine, `/strategies/${STRATEGY}/analytics`)).body as unknown as {
+    analytics: Awaited<ReturnType<typeof analyticsOf>> | null
+  }
+  return answer.analytics ?? { statistics: {}, unavailable: {} }
+}
+
+function columnsOf(id: string): string[] {
+  const statistic = CATALOGUE_STATISTICS.find((candidate) => candidate.id === id)
+  return (statistic?.columns ?? []).map((column) => column.name)
+}
+
+function total(frame: Frame, column: string): number {
+  const at = frame.columns.indexOf(column)
+  return frame.data.reduce((sum, row) => sum + Number(row[at] ?? 0), 0)
+}
+
+/*
+ * Measured contributions against the tracked comparator (py-beacon BN-494,
+ * eddda70): a row a name or `other`, the names in the index. STRATEGY tracks
+ * its index and keeps its weights, so the tracking pair is there too.
+ */
+test('measured contributions split the tracking risk by name as the stub does', async ({
+  engine
+}) => {
+  const given = (await analyticsOf(engine)).statistics.measured_contributions
+  expect(given, 'measured_contributions').toBeDefined()
+  if (given === undefined) return
+  const columns = columnsOf('measured_contributions')
+  expect(given.point.columns).toEqual(columns)
+  expect(given.point.index).toContain('other')
+  expect(total(given.point, 'share')).toBeCloseTo(1, 4)
+  // A tracking error under a millionth of the fund's volatility gives shares of 0,
+  // as a fund that holds its index exactly does.
+  const tracking = given.point.data.map((row) => Number(row[columns.indexOf('tracking_share')]))
+  if (tracking.some((share) => share !== 0))
+    expect(total(given.point, 'tracking_share')).toBeCloseTo(1, 4)
+})
+
+/*
+ * Beta attribution (py-beacon BN-495, 2a3d011): the fund's betas by name and
+ * group, measured and forecast, and against the tracked comparator.
+ */
+const BETA_ATTRIBUTIONS = ['beta_attribution', 'factor_beta_attribution', 'theme_beta_attribution']
+
+test('each beta attribution splits the betas by name and adds up', async ({ engine }) => {
+  const analytics = await analyticsOf(engine)
+  for (const id of BETA_ATTRIBUTIONS) {
+    const given = analytics.statistics[id]
+    const missing = analytics.unavailable[id]
+    expect(given ?? missing, `${id} neither given nor said to be unavailable`).toBeDefined()
+    if (given === undefined) continue
+    const { index, columns, data } = given.point
+    expect(columns[0], id).toBe('level')
+    for (const column of columns.slice(1)) {
+      expect(column, id).toMatch(/^(fund|active)\/(measured|forecast)\/[a-z_]+$/)
+    }
+    const betas = [...new Set(columns.slice(1).map((column) => column.split('/')[2] ?? ''))]
+    if (id === 'beta_attribution') expect(betas).toEqual(['beta'])
+    else expect(betas[0], id).toBe('market')
+    if (id === 'theme_beta_attribution') {
+      for (const code of betas.slice(1)) {
+        expect(typeof given.summary?.[`labels/${code}`], `labels/${code}`).toBe('string')
+      }
+    }
+    const levels = data.map((row) => row[0])
+    expect(levels[index.indexOf('other')], id).toBe('other')
+    for (const level of levels) expect(['name', 'group', 'other']).toContain(level)
+    // The names and other add up to the total, measured exactly.
+    const counted = data.filter((row) => row[0] !== 'group')
+    for (const column of columns.filter((name) => name.includes('/measured/'))) {
+      const at = columns.indexOf(column)
+      const sum = counted.reduce((total, row) => total + Number(row[at] ?? 0), 0)
+      expect(sum, `${id} ${column}`).toBeCloseTo(Number(given.summary?.[`total/${column}`]), 6)
+    }
+    for (const key of ['start', 'end', 'days', 'r_squared']) {
+      expect(given.summary, `${id} ${key}`).toHaveProperty([key])
     }
   }
 })

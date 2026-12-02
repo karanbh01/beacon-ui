@@ -5307,7 +5307,7 @@ export interface components {
             near_miss: number;
             /**
              * Parts
-             * @description Each part the run can give, by name: 'rebalance_weights', a row a rebalance; 'daily_weights', a row a day; 'attribution', a row a period, dated by its last day; 'risk', 'liquidity', 'factor_exposures', 'factor_betas', 'style' and 'key_data', a row a rebalance; 'corporate_actions', a row an action, dated by its ex-date; 'trades', a row a trade; 'events', a row an event; and 'selection', a row a rebalance a rule a threshold; and 'period_statistics', a row for the whole window, then each rebalance period, year, quarter and month, told apart by its 'period' column and dated by its last day. A days to sell is null where the name has no traded value.
+             * @description Each part the run can give, by name: 'rebalance_weights', a row a rebalance; 'daily_weights', a row a day; 'attribution', a row a period, dated by its last day; 'risk', 'liquidity', 'factor_exposures', 'factor_betas', 'theme_exposures' (the name's score on each theme, 'exposure/<theme>' by the theme's code), 'theme_betas' (its betas to the market and the themes, with no style factors; in both, each 'beta/' column is shrunk toward the sector's average, beside 'own/', 'sector/' and 'shrink/' columns, unless the options' 'betas.shrinkage' is false), 'style', 'theme' (the name's place in the theme box, by size and theme), 'style_theme' (in the style and theme box, by style and theme) and 'key_data', a row a rebalance; 'corporate_actions', a row an action, dated by its ex-date; 'trades', a row a trade; 'events', a row an event; and 'selection', a row a rebalance a rule a threshold; and 'period_statistics', a row for the whole window, then each rebalance period, year, quarter and month, told apart by its 'period' column and dated by its last day. A days to sell is null where the name has no traded value.
              */
             parts: {
                 [key: string]: components["schemas"]["ProfileTable"];
@@ -5549,6 +5549,11 @@ export interface components {
              * @description Calendar days a name may go without trading before it is dropped as stale; 0 is no limit.
              */
             max_price_staleness_days?: number | null;
+            /**
+             * Max Theme Score Age Days
+             * @description The most calendar days a theme score is read for after its date; past that, with no newer score, the name scores 0 on the theme.
+             */
+            max_theme_score_age_days?: number | null;
             /**
              * Min Annualised Rate Window
              * @description The shortest window a rate compounded or scaled to a year, such as the annualised return, is given over, as months or years (6M, 1Y); 0M gives it over any.

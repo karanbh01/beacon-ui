@@ -19,8 +19,8 @@ export interface GroupedBarChartProps {
   height: number
   /** How the y axis reads a value. */
   tickFormat: (value: number) => string
-  /** How the hover reads one. */
-  format: (value: number) => string
+  /** How the hover reads one, by its series where they differ in unit. */
+  format: (value: number, key: string) => string
   /** A group's name on the x axis and in the hover; the category itself when omitted. */
   tickLabel?: (category: string) => string
   /** Groups on view elsewhere, such as in a table beside it, under the selection wash. */
@@ -194,7 +194,7 @@ export function GroupedBarChart({
                 <TipRow
                   key={part.key}
                   name={part.label}
-                  value={amount === undefined ? '—' : format(amount)}
+                  value={amount === undefined ? '—' : format(amount, part.key)}
                 />
               )
             })}

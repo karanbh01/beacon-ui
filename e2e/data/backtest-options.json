@@ -3957,6 +3957,23 @@
    "ref": null,
    "column": null,
    "options": null
+  },
+  {
+   "name": "max_theme_score_age_days",
+   "type": "integer",
+   "required": false,
+   "default": 730,
+   "label": "Days a theme score counts for",
+   "order": 11,
+   "choices": null,
+   "help": "A theme score counts for this many calendar days after its date. Past that, with no newer score, the name scores 0 on the theme.",
+   "unit": "days",
+   "minimum": 0.0,
+   "maximum": null,
+   "applies_to": null,
+   "ref": null,
+   "column": null,
+   "options": null
   }
  ],
  "choices": {

@@ -6127,7 +6127,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ProfileTable"
             },
-            "description": "Each part the run can give, by name: 'rebalance_weights', a row a rebalance; 'daily_weights', a row a day; 'attribution', a row a period, dated by its last day; 'risk', 'liquidity', 'factor_exposures', 'factor_betas', 'style' and 'key_data', a row a rebalance; 'corporate_actions', a row an action, dated by its ex-date; 'trades', a row a trade; 'events', a row an event; and 'selection', a row a rebalance a rule a threshold; and 'period_statistics', a row for the whole window, then each rebalance period, year, quarter and month, told apart by its 'period' column and dated by its last day. A days to sell is null where the name has no traded value.",
+            "description": "Each part the run can give, by name: 'rebalance_weights', a row a rebalance; 'daily_weights', a row a day; 'attribution', a row a period, dated by its last day; 'risk', 'liquidity', 'factor_exposures', 'factor_betas', 'theme_exposures' (the name's score on each theme, 'exposure/<theme>' by the theme's code), 'theme_betas' (its betas to the market and the themes, with no style factors; in both, each 'beta/' column is shrunk toward the sector's average, beside 'own/', 'sector/' and 'shrink/' columns, unless the options' 'betas.shrinkage' is false), 'style', 'theme' (the name's place in the theme box, by size and theme), 'style_theme' (in the style and theme box, by style and theme) and 'key_data', a row a rebalance; 'corporate_actions', a row an action, dated by its ex-date; 'trades', a row a trade; 'events', a row an event; and 'selection', a row a rebalance a rule a threshold; and 'period_statistics', a row for the whole window, then each rebalance period, year, quarter and month, told apart by its 'period' column and dated by its last day. A days to sell is null where the name has no traded value.",
             "title": "Parts",
             "type": "object"
           },
@@ -6543,6 +6543,19 @@
             ],
             "description": "Calendar days a name may go without trading before it is dropped as stale; 0 is no limit.",
             "title": "Max Price Staleness Days"
+          },
+          "max_theme_score_age_days": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most calendar days a theme score is read for after its date; past that, with no newer score, the name scores 0 on the theme.",
+            "title": "Max Theme Score Age Days"
           },
           "min_annualised_rate_window": {
             "anyOf": [

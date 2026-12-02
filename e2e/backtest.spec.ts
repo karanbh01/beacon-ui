@@ -64,6 +64,17 @@ test('every setting the engine accepts is on the pane', async ({ window }) => {
   await expect(window.locator('.level-chart')).toHaveCount(0)
 })
 
+test('how long a theme score counts is among the missing data', async ({ window }) => {
+  // py-beacon d9e8052 (BN-492): a run's assumption, 730 days unless set.
+  await openBacktest(window, 'TECH10')
+  await window.getByRole('button', { name: 'Modelling assumptions…' }).click()
+
+  const missing = window.locator('.backtest-assumption-group').filter({
+    has: window.getByRole('heading', { name: 'Missing data' })
+  })
+  await expect(missing.getByLabel('Days a theme score counts for')).toHaveValue('730')
+})
+
 test('a strategy run before opens on the settings of its last run', async ({ window }) => {
   await openBacktest(window, 'TECH10')
 

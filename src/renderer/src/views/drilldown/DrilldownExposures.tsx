@@ -9,13 +9,26 @@ import { useThemeMode } from '../../state/theme'
 import type { InstrumentProfile } from '../shared/beaconQueries'
 import { shortMonth } from '../shared/indexMetrics'
 import { ExposureRange, type Range, type Scale } from './ExposureRange'
-import { columnOf, dayOf, missingOf, numberIn, partOf, type Part } from './profile'
+import {
+  columnOf,
+  dayOf,
+  missingOf,
+  numberIn,
+  partOf,
+  type Part,
+  type ProfileColumn
+} from './profile'
 
 /** A beta whose t-statistic is under this is noise more than signal, and is greyed. */
 const SIGNIFICANT = 2
 
 /** The chart's height, so the face ends within the window as the others do. */
 const HEIGHT = 240
+
+/** An exposure in its unit: a theme's score as a percent of the business, a factor's as it is. */
+function exposureText(value: number, unit: ProfileColumn['unit'] | undefined): string {
+  return unit === 'fraction' ? `${(value * 100).toFixed(1)}%` : value.toFixed(2)
+}
 
 /** What the range column spans: the exposures, or the returns' betas. */
 type RangeOf = 'exposure' | 'beta'
@@ -28,8 +41,7 @@ const RANGES: readonly { value: RangeOf; label: string }[] = [
 /**
  * The risk model's style factors, and the themes kept out of it (Karan,
  * 2026-11-28), each a pair of parts shaped alike: exposures a rebalance, and
- * betas fitted to the name's returns. The themes' parts are provisional until
- * py-beacon settles them.
+ * betas fitted to the name's returns (BN-490).
  */
 const GROUPS = [
   {
@@ -43,8 +55,8 @@ const GROUPS = [
     key: 'theme',
     title: 'Themes',
     row: 'Theme',
-    exposures: 'thematic_exposures',
-    betas: 'thematic_betas'
+    exposures: 'theme_exposures',
+    betas: 'theme_betas'
   }
 ] as const
 
@@ -68,6 +80,8 @@ interface Factor {
   factor: string
   label: string
   exposure: number | undefined
+  /** Its exposure's: a theme's score is a fraction, a style factor's a ratio (BN-490). */
+  unit: ProfileColumn['unit'] | undefined
   /** Its exposure's and its beta's lowest and highest over the run's rebalances. */
   ranges: Record<RangeOf, Range | undefined>
   beta: number | undefined
@@ -173,6 +187,9 @@ function factorsOf(
         .map((column) => column.name)
         .filter((name) => name.startsWith('exposure/') || name.startsWith('beta/'))
         .map((name) => name.slice(name.indexOf('/') + 1))
+        // The themes' betas are fitted with the market beside them; its beta
+        // is the fit's, not a theme's, and the factors already show one.
+        .filter((name) => group !== 'theme' || name !== 'market')
     )
   ]
   return names.map((factor) => ({
@@ -187,6 +204,7 @@ function factorsOf(
       columnOf(exposures, `exposure/${factor}`)?.label ??
       factor.charAt(0).toUpperCase() + factor.slice(1),
     exposure: numberIn(exposed, `exposure/${factor}`),
+    unit: columnOf(exposures, `exposure/${factor}`)?.unit,
     beta: numberIn(measured, `beta/${factor}`),
     t: numberIn(measured, `t_stat/${factor}`)
   }))
@@ -224,6 +242,8 @@ function GroupTable({
 }): ReactElement {
   const fixed = (value: number | undefined): string =>
     value === undefined ? '—' : value.toFixed(2)
+  const exposureOf = (row: Factor): string =>
+    row.exposure === undefined ? '—' : exposureText(row.exposure, row.unit)
   const faint = (row: Factor): string | undefined =>
     row.t !== undefined && Math.abs(row.t) < SIGNIFICANT ? 'drilldown-faint' : undefined
   const latest = group.exposures?.rows.at(-1)?.date ?? group.betas?.rows.at(-1)?.date
@@ -250,7 +270,7 @@ function GroupTable({
                 header: 'Exposure',
                 width: 80,
                 align: 'right',
-                render: (row) => fixed(row.exposure)
+                render: (row) => exposureOf(row)
               },
               {
                 key: 'beta',
@@ -278,6 +298,9 @@ function GroupTable({
                     label={`${row.label} ${of}`}
                     range={row.ranges[of]}
                     scale={scale}
+                    format={
+                      of === 'exposure' ? (value) => exposureText(value, row.unit) : undefined
+                    }
                   />
                 )
               }
@@ -370,7 +393,9 @@ function FactorChart({
         mode={mode}
         height={HEIGHT}
         tickFormat={(value) => value.toFixed(1)}
-        format={(value) => value.toFixed(2)}
+        format={(value, key) =>
+          key === 'exposure' ? exposureText(value, factor.unit) : value.toFixed(2)
+        }
         tickLabel={shortMonth}
         label={`${factor.label} exposure and beta at each rebalance`}
         legendStart={picker}

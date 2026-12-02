@@ -278,9 +278,13 @@ function ActiveToken({
 function boxOf(style: Part | undefined): string {
   const latest = latestWith(style, 'size')
   if (latest === undefined) return ''
-  const size = cellText(columnOf(style, 'size'), latest.values.size ?? null, '')
-  const kind = cellText(columnOf(style, 'style'), latest.values.style ?? null, '')
-  return `${size} ${kind}`
+  // py-beacon labels neither column (45c8dfe), so a code is its own word, capitalised.
+  const word = (name: 'size' | 'style'): string => {
+    const code = latest.values[name]
+    if (typeof code !== 'string' || code === '') return ''
+    return columnOf(style, name)?.labels?.[code] ?? code.charAt(0).toUpperCase() + code.slice(1)
+  }
+  return `${word('size')} ${word('style')}`
 }
 
 /**

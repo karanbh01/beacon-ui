@@ -15,11 +15,13 @@ import type { Values } from './setup'
 const GROUPS: readonly { title: string; note: string; names: readonly string[] }[] = [
   {
     title: 'Missing data',
-    note: 'If a price, free float or trading volume is missing for a day, the last known value is used for up to this many days. The FX setting decides which exchange rate to use when there is none for that day.',
+    note: 'If a price, free float or trading volume is missing for a day, the last known value is used for up to this many days. A theme score counts for a set number of days after its date, and after that the name scores 0 on the theme. The FX setting decides which exchange rate to use when there is none for that day.',
     names: [
       'max_price_staleness_days',
       'free_float_backfill_days',
       'volume_backfill_days',
+      // py-beacon d9e8052 (BN-492): an old score is a gap too, filled with 0.
+      'max_theme_score_age_days',
       'fx_policy'
     ]
   },

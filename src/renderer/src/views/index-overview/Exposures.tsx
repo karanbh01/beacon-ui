@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react'
-import type { StatisticSpec, TableFrame } from '../../api/analytics'
+import type { StatisticSpec, TableFrame, Unit } from '../../api/analytics'
 import { Section } from '../../components/Section/Section'
 import { SegmentedControl } from '../../components/SegmentedControl/SegmentedControl'
 import { percent, signedPercent } from '../shared/indexMetrics'
@@ -28,12 +28,16 @@ interface Exposure {
   benchmark: number | null
   /** The engine's own active exposure, for factors and themes. */
   active?: number | undefined
+  /** A theme's score is a fraction of the business, a factor's a ratio (BN-490). */
+  unit?: Unit | null | undefined
 }
 
 /** A factor's or theme's exposures: py-beacon's frame and its columns' labels. */
 interface Loadings {
   frame: TableFrame | undefined
   spec: StatisticSpec | undefined
+  /** The themes are a setting, so their labels come with the run, `labels/ai` (BN-490). */
+  summary?: Record<string, unknown> | undefined
 }
 
 /**
@@ -77,7 +81,7 @@ export function Exposures({
       ? []
       : loadings === undefined
         ? exposuresOf(shown, grouping, benchmarkIsIndex)
-        : loadingsOf(shown, loadings.spec, benchmarkIsIndex)
+        : loadingsOf(shown, loadings, benchmarkIsIndex)
 
   return (
     <Section
@@ -228,8 +232,10 @@ function ExposureTip({
 
 /** A factor's or theme's exposures as the engine gives them, the active one its own. */
 function LoadingTip({ row, index }: { row: Exposure; index: string }): ReactElement {
-  const fixed = (value: number): string => value.toFixed(2)
-  const signed = (value: number): string => `${value > 0 ? '+' : ''}${value.toFixed(2)}`
+  const scored = row.unit === 'fraction'
+  const fixed = (value: number): string => (scored ? percent(value * 100, 1) : value.toFixed(2))
+  const signed = (value: number): string =>
+    scored ? signedPercent(value * 100, 1) : `${value > 0 ? '+' : ''}${value.toFixed(2)}`
   return (
     <>
       <div className="header-tip-title">{row.group}</div>
@@ -293,7 +299,7 @@ function exposuresOf(frame: TableFrame, grouping: Grouping, benchmarkIsIndex: bo
  */
 function loadingsOf(
   frame: TableFrame,
-  spec: StatisticSpec | undefined,
+  { spec, summary }: Loadings,
   benchmarkIsIndex: boolean
 ): Exposure[] {
   const latest = frame.data.at(-1) ?? []
@@ -302,13 +308,22 @@ function loadingsOf(
     const value = at < 0 ? undefined : latest[at]
     return typeof value === 'number' ? value : undefined
   }
+  // The engine catalogues no columns for these: a factor is named by its
+  // code, a theme by the label the run sends, and the unit is the statistic's.
+  const labelOf = (code: string): string => {
+    const sent = summary?.[`labels/${code}`]
+    if (typeof sent === 'string') return sent
+    return (
+      spec?.columns?.find((column) => column.name === `fund/${code}`)?.label ??
+      code.charAt(0).toUpperCase() + code.slice(1)
+    )
+  }
   return frame.columns
     .filter((name) => name.startsWith('fund/'))
     .map((name) => name.slice('fund/'.length))
     .map((factor) => ({
-      group:
-        spec?.columns?.find((column) => column.name === `fund/${factor}`)?.label ??
-        factor.charAt(0).toUpperCase() + factor.slice(1),
+      group: labelOf(factor),
+      unit: spec?.unit,
       fund: valueOf(`fund/${factor}`) ?? 0,
       index: valueOf(`index/${factor}`),
       benchmark: benchmarkIsIndex ? null : (valueOf(`benchmark/${factor}`) ?? null),

@@ -8,6 +8,7 @@ import {
   LOADING_BOOKS,
   type StubStatistic
 } from './stubAnalyticsCatalogue'
+import { themePlace } from './stubProfile'
 import { riskFigures, riskStatisticTable, riskTable } from './stubRisk'
 
 /**
@@ -648,8 +649,34 @@ function cellWeights(run: string, book: Book, [down, across]: [Axis, Axis]): num
 }
 
 /**
+ * A name's scores from its theme place: all of it in one theme, the length
+ * themePlace would read back as that place.
+ */
+function scoresOf(entry: Placed): number[] {
+  const place = entry.theme
+  const length =
+    place <= 1 ? 0.15 * place : place <= 2 ? 0.15 + 0.35 * (place - 1) : 0.5 + 0.5 * (place - 2)
+  const themes = Object.keys(EXPOSED_THEMES)
+  const which = Math.floor(noise(`theme/${entry.name}/which`) * themes.length)
+  return themes.map((_, at) => (at === which ? length : 0))
+}
+
+/**
+ * A book's theme place from its own scores, each theme's weighted average,
+ * measured as a name's are (BN-489). Not the weighted average of its names'
+ * places: two names each wholly in a different theme make a mixed book.
+ */
+function bookThemePlace(placed: Placed[], book: Book, total: number): number {
+  const scores = Object.keys(EXPOSED_THEMES).map((_, at) =>
+    placed.reduce((sum, entry) => sum + (entry[book] / total) * (scoresOf(entry)[at] ?? 0), 0)
+  )
+  return themePlace(scores)
+}
+
+/**
  * A book's weighted centre and the cell it falls in, as py-beacon works it
- * out: the placed names only, their weights rescaled to sum to one.
+ * out: the placed names only, their weights rescaled to sum to one. Size and
+ * style are weighted means; theme is the book's place from its own scores.
  */
 function centreCell(
   run: string,
@@ -664,6 +691,7 @@ function centreCell(
     deep += (entry[book] / total) * entry[down]
     along += (entry[book] / total) * entry[across]
   }
+  if (across === 'theme') along = bookThemePlace(placed, book, total)
   return [AXES[down][cellOf(deep)] ?? '', AXES[across][cellOf(along)] ?? '', deep, along]
 }
 
@@ -959,6 +987,7 @@ function loadingsTable(
   // The index and a benchmark near the fund, as a tracker's are.
   const level = (book: string, code: string, at: number): number => {
     const key = `${run}/${statistic.id}/${code}`
+    if (statistic.id === 'theme_exposures') return themeScore(key, book, at)
     const base = code === 'market' ? between(key, 0.95, 1.05) : between(key, -0.5, 0.8)
     const apart = book === 'fund' ? 0 : between(`${key}/${book}`, -0.25, 0.25)
     return base + apart + 0.08 * Math.sin(at * 0.8 + noise(`${key}/${book}`) * 6)
@@ -975,14 +1004,191 @@ function loadingsTable(
       })
     )
   )
-  return { index: dates, columns: (statistic.columns ?? []).map((column) => column.name), data }
+  const columns = LOADING_BOOKS.flatMap((book) =>
+    Object.keys(names).map((code) => `${book}/${code}`)
+  )
+  return { index: dates, columns, data }
+}
+
+/**
+ * A book's theme score: the weighted average of its names' shares of business
+ * in the theme, so 0 to 1 and mostly small (BN-490).
+ */
+function themeScore(key: string, book: string, at: number): number {
+  const base = between(key, 0.02, 0.3)
+  const apart = book === 'fund' ? 0 : between(`${key}/${book}`, -0.08, 0.08)
+  return Math.max(0, base + apart + 0.03 * Math.sin(at * 0.8 + noise(`${key}/${book}`) * 6))
+}
+
+/**
+ * The fund's daily excess returns fitted on the market and every theme
+ * together, as py-beacon's theme_betas frames it (0734937): a row for alpha,
+ * the market and each theme by code, a column each for the coefficient, its
+ * standard error and its t-statistic.
+ */
+function themeBetasTable(run: string): unknown {
+  const rows = ['alpha', 'market', ...Object.keys(EXPOSED_THEMES)]
+  const data = rows.map((row) => {
+    const key = `${run}/theme_betas/${row}`
+    const coefficient =
+      row === 'alpha'
+        ? between(key, -0.0002, 0.0003)
+        : row === 'market'
+          ? between(key, 0.85, 1.1)
+          : between(key, -0.3, 0.5)
+    const error = Math.abs(coefficient) * between(`${key}/error`, 0.08, 0.6) + 0.0001
+    return [coefficient, error, coefficient / error].map((value) => Number(value.toFixed(4)))
+  })
+  return { index: rows, columns: ['coefficient', 'std_error', 't_stat'], data }
+}
+
+/**
+ * Each name's share of the fund's measured variance and of its measured
+ * active variance against the index, as py-beacon gives them (eddda70): a row
+ * a name or `other`, sorted by share. A name only the index held has no share
+ * of the fund's own variance, so sorts last. Each pair of shares adds up to 1.
+ */
+function measuredContributions(run: string): unknown {
+  const held = [...NAMES.slice(0, 6), 'other']
+  const rows = [...held, 'IDX001']
+  const shares = (part: string, names: string[]): Map<string, number> => {
+    const raw = names.map((name) => between(`${run}/measured/${part}/${name}`, 0.02, 0.3))
+    const total = raw.reduce((sum, value) => sum + value, 0)
+    return new Map(names.map((name, at) => [name, (raw[at] ?? 0) / total]))
+  }
+  const own = shares('own', held)
+  const tracking = shares('tracking', rows)
+  const sorted = [...rows].sort((a, b) => (own.get(b) ?? 0) - (own.get(a) ?? 0))
+  const volatility = 0.18
+  const trackingError = 0.012
+  const data = sorted.map((name) =>
+    [
+      own.get(name) ?? 0,
+      (own.get(name) ?? 0) * volatility,
+      tracking.get(name) ?? 0,
+      (tracking.get(name) ?? 0) * trackingError
+    ].map((value) => Number(value.toFixed(5)))
+  )
+  return {
+    index: sorted,
+    columns: ['share', 'volatility', 'tracking_share', 'tracking_error'],
+    data
+  }
+}
+
+const BETA_ATTRIBUTIONS = ['beta_attribution', 'factor_beta_attribution', 'theme_beta_attribution']
+
+/** The betas each beta attribution splits: the comparator's, or the market's and each factor's or theme's. */
+function attributedBetas(id: string): string[] {
+  if (id === 'beta_attribution') return ['beta']
+  const codes = id === 'factor_beta_attribution' ? EXPOSED_FACTORS : EXPOSED_THEMES
+  return ['market', ...Object.keys(codes).filter((code) => code !== 'market')]
+}
+
+/**
+ * The fund's betas split by name and group, as py-beacon's beta attributions
+ * give them (2a3d011): a row a name, then a row a group, then `other`, each
+ * with its level; a column `<book>/<measured|forecast>/<beta>` for the fund
+ * and, against the tracked index, the active. The names and `other` add up
+ * to the total; `other` has no forecast, and neither does the market in the
+ * factor and theme tables (beta_attribution forecasts it).
+ */
+function betaAttribution(
+  id: string,
+  run: string
+): { table: unknown; summary: Record<string, unknown> } {
+  const names = NAMES.slice(0, 6)
+  const groups = SECTORS.slice(0, 2)
+  const betas = attributedBetas(id)
+  const columns = ['fund', 'active'].flatMap((book) =>
+    ['measured', 'forecast'].flatMap((kind) => betas.map((beta) => `${book}/${kind}/${beta}`))
+  )
+  const own = (name: string, column: string): number | null => {
+    const forecast = column.includes('/forecast/')
+    const market = column.endsWith('/market') || column.endsWith('/beta')
+    if (forecast && (name === 'other' || column.endsWith('/market'))) return null
+    const book = column.startsWith('active/') ? 0.3 : 1
+    const base = market
+      ? between(`${run}/${id}/${name}/${column}`, 0.08, 0.22)
+      : between(`${run}/${id}/${name}/${column}`, -0.06, 0.08)
+    return Number((base * book * (name === 'other' ? 0.3 : 1)).toFixed(5))
+  }
+  const byName = new Map(
+    [...names, 'other'].map((name) => [name, columns.map((column) => own(name, column))])
+  )
+  const sum = (rows: (number | null)[][], at: number): number | null =>
+    rows.some((row) => row[at] != null)
+      ? Number(rows.reduce((total, row) => total + (row[at] ?? 0), 0).toFixed(5))
+      : null
+  // Each group holds three of the names, as the stub's sectors are laid out.
+  const grouped = groups.map((group, at) => {
+    const members = names.slice(at * 3, at * 3 + 3).map((name) => byName.get(name) ?? [])
+    return { name: group, cells: columns.map((_, column) => sum(members, column)) }
+  })
+  const rows = [
+    ...names.map((name) => ({ name, level: 'name', cells: byName.get(name) ?? [] })),
+    ...grouped.map((group) => ({ ...group, level: 'group' })),
+    { name: 'other', level: 'other', cells: byName.get('other') ?? [] }
+  ]
+  // The forecast has no `other`, so its total is the names' alone.
+  const counted = (column: string): string[] =>
+    column.includes('/forecast/') ? names : [...names, 'other']
+  const totals = columns.map((column, at): [string, number | null] => [
+    `total/${column}`,
+    sum(
+      counted(column).map((name) => byName.get(name) ?? []),
+      at
+    )
+  ])
+  const comparator = betas.map((beta): [string, number] => [
+    `comparator/${beta}`,
+    Number(between(`${run}/${id}/${beta}`, 0.9, 1.1).toFixed(3))
+  ])
+  const labels: [string, string][] =
+    id === 'theme_beta_attribution'
+      ? Object.entries(EXPOSED_THEMES).map(([code, label]) => [`labels/${code}`, label])
+      : []
+  return {
+    table: {
+      index: rows.map((row) => row.name),
+      columns: ['level', ...columns],
+      data: rows.map((row) => [row.level, ...row.cells])
+    },
+    summary: {
+      start: '2023-01-03',
+      end: '2023-12-29',
+      days: 250,
+      r_squared: Number(between(`${run}/${id}/r_squared`, 0.75, 0.97).toFixed(3)),
+      date: '2023-10-02',
+      ...Object.fromEntries<string | number | null>([...totals, ...comparator, ...labels])
+    }
+  }
+}
+
+/** What the theme and beta attribution tables say beside themselves (84db0ee, 0734937, 2a3d011). */
+function tableSummary(id: string, run: string): Record<string, unknown> | undefined {
+  if (BETA_ATTRIBUTIONS.includes(id)) return betaAttribution(id, run).summary
+  if (id !== 'theme_exposures' && id !== 'theme_betas') return undefined
+  // The themes are a setting, so their labels come with the run.
+  const labels = Object.fromEntries(
+    Object.entries(EXPOSED_THEMES).map(([code, label]) => [`labels/${code}`, label])
+  )
+  if (id === 'theme_exposures') return labels
+  return {
+    r_squared: Number(between(`${run}/theme_betas/r_squared`, 0.75, 0.97).toFixed(3)),
+    observations: 250,
+    ...labels
+  }
 }
 
 function tableOf(statistic: StubStatistic, run: string, lines: Lines, years: string[]): unknown {
   const columns = statistic.columns ?? []
-  if (statistic.id === 'factor_exposures' || statistic.id === 'thematic_exposures') {
+  if (statistic.id === 'factor_exposures' || statistic.id === 'theme_exposures') {
     return loadingsTable(statistic, run, lines, years)
   }
+  if (statistic.id === 'theme_betas') return themeBetasTable(run)
+  if (statistic.id === 'measured_contributions') return measuredContributions(run)
+  if (BETA_ATTRIBUTIONS.includes(statistic.id)) return betaAttribution(statistic.id, run).table
   const portfolio = portfolioTable(statistic.id, run, lines.benchmark !== undefined)
   if (portfolio !== undefined) {
     return {
@@ -1044,9 +1250,11 @@ export function analyticsFor(run: { strategyId: string }, lines: Lines): unknown
       continue
     }
     if (statistic.kind === 'table') {
+      const summary = tableSummary(statistic.id, run.strategyId)
       statistics[statistic.id] = {
         kind: 'table',
-        point: tableOf(statistic, run.strategyId, lines, years)
+        point: tableOf(statistic, run.strategyId, lines, years),
+        ...(summary === undefined ? {} : { summary })
       }
       continue
     }

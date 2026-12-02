@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react'
 import type { StatisticSpec } from '../../api/analytics'
 import { Section } from '../../components/Section/Section'
 import { useAnalysisOptions, useAnalytics } from '../shared/analyticsQueries'
-import { frameOf } from './analyticsFrames'
+import { frameOf, summaryOf } from './analyticsFrames'
 import type { Comparators } from './comparators'
 import { Exposures } from './Exposures'
 import { HoldingsBar } from './HoldingsBar'
@@ -93,8 +93,9 @@ export function SummaryProfile({
         frame={frameOf(answer, 'group_exposures')}
         factors={{ frame: frameOf(answer, 'factor_exposures'), spec: specOf('factor_exposures') }}
         themes={{
-          frame: frameOf(answer, 'thematic_exposures'),
-          spec: specOf('thematic_exposures')
+          frame: frameOf(answer, 'theme_exposures'),
+          spec: specOf('theme_exposures'),
+          summary: summaryOf(answer, 'theme_exposures')
         }}
         benchmarkIsIndex={comparators.benchmarkIsIndex}
       />

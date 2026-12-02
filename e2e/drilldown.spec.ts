@@ -241,6 +241,11 @@ test('exposures are a face of their own, a factor charted at a time', async ({ w
   for (const theme of ['AI', 'Clean energy', 'Space', 'Biotechnology']) {
     await expect(themes.getByRole('row').filter({ hasText: theme })).toBeVisible()
   }
+  // Their betas are fitted with the market beside them, which is not a theme.
+  await expect(themes.getByRole('row').filter({ hasText: 'Market' })).toHaveCount(0)
+  // A theme's score is a share of the business, so a percent; a factor's is not.
+  await expect(themes.getByRole('row').filter({ hasText: 'AI' })).toContainText(/\d+\.\d%/)
+  await expect(factors.getByRole('row').filter({ hasText: 'Momentum' })).not.toContainText('%')
   await themes.getByRole('row').filter({ hasText: 'Clean energy' }).click()
   await expect(face.locator('.grouped-bars-legend')).toHaveText(
     /Clean energy exposure.*Clean energy beta/

@@ -13,7 +13,7 @@ export interface Scale {
   top: number
 }
 
-const fixed = (value: number | undefined): string => (value === undefined ? '—' : value.toFixed(2))
+const fixed = (value: number): string => value.toFixed(2)
 
 /**
  * A factor's exposure, or its beta, over the run, in its row of the
@@ -26,11 +26,14 @@ const fixed = (value: number | undefined): string => (value === undefined ? '—
 export function ExposureRange({
   label,
   range,
-  scale
+  scale,
+  format = fixed
 }: {
   label: string
   range: Range | undefined
   scale: Scale
+  /** How a value reads: a theme's score as a percent (BN-490). */
+  format?: ((value: number) => string) | undefined
 }): ReactElement | null {
   if (range === undefined) return null
   const span = scale.top - scale.floor || 0.01
@@ -38,7 +41,7 @@ export function ExposureRange({
   return (
     <HoverTip
       className="volatility-range exposure-range"
-      tip={<RangeTip label={label} range={range} />}
+      tip={<RangeTip label={label} range={range} format={format} />}
     >
       <span className="volatility-range-row">
         <span className="volatility-ranges-divider" style={{ left: `${String(along(0))}%` }} />
@@ -58,30 +61,38 @@ export function ExposureRange({
           className="volatility-range-end volatility-range-low"
           style={{ right: `${String(100 - along(range.low))}%` }}
         >
-          {fixed(range.low)}
+          {format(range.low)}
         </span>
         <span
           className="volatility-range-end volatility-range-high"
           style={{ left: `${String(along(range.high))}%` }}
         >
-          {fixed(range.high)}
+          {format(range.high)}
         </span>
       </span>
     </HoverTip>
   )
 }
 
-function RangeTip({ label, range }: { label: string; range: Range }): ReactElement {
+function RangeTip({
+  label,
+  range,
+  format
+}: {
+  label: string
+  range: Range
+  format: (value: number) => string
+}): ReactElement {
   return (
     <>
       <div className="header-tip-title">{label}</div>
       <dl className="header-tip-params">
         <dt>Latest</dt>
-        <dd>{fixed(range.latest)}</dd>
+        <dd>{range.latest === undefined ? '—' : format(range.latest)}</dd>
         <dt>Lowest</dt>
-        <dd>{fixed(range.low)}</dd>
+        <dd>{format(range.low)}</dd>
         <dt>Highest</dt>
-        <dd>{fixed(range.high)}</dd>
+        <dd>{format(range.high)}</dd>
       </dl>
     </>
   )

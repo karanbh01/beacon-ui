@@ -127,16 +127,27 @@ export function StatisticTable({
   const specs = item.spec.columns ?? []
   const signed = isSigned(item.spec)
   const rows = (frame?.data ?? []).map((cells, at) => ({ at, cells }))
+  const named = (frame?.index ?? []).some((key) => typeof key === 'string')
+  const summary = value?.kind === 'table' ? value.summary : undefined
+  // A regression's rows are named only by the frame's index (alpha, market, a theme's code).
+  const rowName: Column<{ at: number; cells: (string | number | boolean | null)[] }> = {
+    key: 'row',
+    header: '',
+    width: 200,
+    rowName: true,
+    render: (row) => rowLabel(String(frame?.index[row.at] ?? ''), summary)
+  }
   const columns: Column<{ at: number; cells: (string | number | boolean | null)[] }>[] = (
     frame?.columns ?? []
   ).map((name, position) => {
     const spec = specs.find((candidate) => candidate.name === name)
+    const first = position === 0 && !named
     return {
       key: name,
-      header: spec?.label ?? name,
-      width: position === 0 ? 200 : 120,
-      align: position === 0 ? 'left' : 'right',
-      ...(position === 0 ? { emphasis: true } : {}),
+      header: spec?.label ?? FIT_HEADERS[name] ?? name,
+      width: first ? 200 : 120,
+      align: first ? 'left' : 'right',
+      ...(first ? { emphasis: true } : {}),
       render: (row) => {
         const cell = row.cells[position]
         const unit = spec?.unit ?? null
@@ -148,7 +159,27 @@ export function StatisticTable({
       }
     }
   })
-  return <Table columns={columns} rows={rows} getRowId={(row) => String(row.at)} />
+  return (
+    <Table
+      columns={named ? [rowName, ...columns] : columns}
+      rows={rows}
+      getRowId={(row) => String(row.at)}
+    />
+  )
+}
+
+/** py-beacon's regression columns, which the catalogue does not label. */
+const FIT_HEADERS: Record<string, string> = {
+  coefficient: 'Coefficient',
+  std_error: 'Standard error',
+  t_stat: 't-statistic'
+}
+
+/** A row's name: a theme's label from the summary, else the key with a capital. */
+function rowLabel(key: string, summary: Record<string, unknown> | undefined): string {
+  const label = summary?.[`labels/${key}`]
+  if (typeof label === 'string') return label
+  return key.charAt(0).toUpperCase() + key.slice(1)
 }
 
 /**
